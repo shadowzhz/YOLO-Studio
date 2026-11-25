@@ -183,14 +183,14 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
     preview_bg = t.bg_terminal if resolved_dark else "#111827"
 
     return f"""
-        QMainWindow, QDialog, QFrame#mainContent, QStackedWidget,
+        QWidget {{
+            background: transparent;
+            color: {t.text_primary};
+        }}
+        QMainWindow, QDialog, QFileDialog, QMessageBox, QFrame#mainContent, QStackedWidget,
         QScrollArea#pageScroll, QScrollArea#pageScroll > QWidget,
         QScrollArea#pageScroll > QWidget > QWidget {{
             background: {t.bg_app};
-            color: {t.text_primary};
-        }}
-        QWidget {{
-            background: transparent;
             color: {t.text_primary};
         }}
         QLabel, QCheckBox {{
@@ -888,5 +888,74 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
             border-radius: 6px;
             padding: 6px 10px;
             font-size: 11px;
+        }}
+        QMenu {{
+            background: {popup_bg};
+            color: {t.text_primary};
+            border: 1px solid {popup_border};
+            padding: 4px;
+        }}
+        QMenu::item {{
+            padding: 5px 12px;
+            border-radius: 4px;
+        }}
+        QMenu::item:selected {{
+            background: {t.accent_tint_strong};
+            color: {menu_selected_fg};
+        }}
+        QFileDialog {{
+            background: {t.bg_app};
+            color: {t.text_primary};
+        }}
+        QFileDialog QLabel {{
+            background: transparent;
+            color: {t.text_primary};
+        }}
+        QFileDialog QTreeView, QFileDialog QListView {{
+            background: {t.bg_input};
+            alternate-background-color: {t.bg_elevated};
+            color: {t.text_primary};
+            border: 1px solid {t.border_default};
+            border-radius: 6px;
+            selection-background-color: {t.accent_solid};
+            selection-color: #ffffff;
+            outline: none;
+        }}
+        QFileDialog QTreeView::item, QFileDialog QListView::item {{
+            color: {t.text_primary};
+            padding: 3px 6px;
+        }}
+        QFileDialog QTreeView::item:hover, QFileDialog QListView::item:hover {{
+            background: {t.bg_hover};
+            color: {t.text_primary};
+        }}
+        QFileDialog QTreeView::item:selected, QFileDialog QListView::item:selected {{
+            background: {t.accent_solid};
+            color: #ffffff;
+        }}
+        QFileDialog QHeaderView::section {{
+            background: {t.bg_elevated};
+            color: {t.text_secondary};
+            border: 0;
+            border-right: 1px solid {t.border_subtle};
+            border-bottom: 1px solid {t.border_default};
+            padding: 4px 8px;
+        }}
+        QFileDialog QToolButton {{
+            background: {t.bg_elevated};
+            color: {t.text_secondary};
+            border: 1px solid {t.border_default};
+            border-radius: 5px;
+            padding: 3px;
+        }}
+        QFileDialog QToolButton:hover {{
+            background: {t.bg_hover};
+            color: {t.text_primary};
+            border-color: {t.border_strong};
+        }}
+        QFileDialog QToolButton:checked, QFileDialog QToolButton:pressed {{
+            background: {t.accent_tint_strong};
+            color: {menu_selected_fg};
+            border-color: {t.accent_border};
         }}
     """

@@ -470,6 +470,39 @@ class RegressionTests(unittest.TestCase):
                 self.assertTrue(os.environ["YOLO_STUDIO_CONFIG_DIR"].endswith("config"))
         cli_main.assert_called_once_with()
 
+    def test_file_dialog_stylesheet_contrast_and_cascade(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        from yolo_studio.ui import ASSETS_DIR
+        from yolo_studio.ui.themes import apply_app_palette, build_theme_stylesheet
+
+        for dark in (False, True):
+            qss = build_theme_stylesheet(dark, ASSETS_DIR)
+            self.assertLess(qss.index("QWidget {"), qss.index("QMainWindow, QDialog"))
+            self.assertIn("QFileDialog QTreeView", qss)
+            self.assertIn("QFileDialog QHeaderView::section", qss)
+
+        light_qss = build_theme_stylesheet(False, ASSETS_DIR)
+        apply_app_palette(self.app, False)
+        dialog = QFileDialog(None, "选择项目或图片目录", str(self.root))
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+        dialog.setFileMode(QFileDialog.FileMode.Directory)
+        dialog.setStyleSheet(light_qss)
+        dialog.resize(640, 420)
+        dialog.show()
+        self.app.processEvents()
+        try:
+            image = dialog.grab().toImage()
+            samples = []
+            for x in range(10, image.width(), max(1, image.width() // 8)):
+                for y in range(10, image.height(), max(1, image.height() // 8)):
+                    c = image.pixelColor(x, y)
+                    samples.append(0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue())
+            avg_luminance = sum(samples) / len(samples)
+            self.assertGreater(avg_luminance, 200.0)
+        finally:
+            dialog.close()
+
 
 if __name__ == "__main__":
     unittest.main()

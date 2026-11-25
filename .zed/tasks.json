@@ -1,0 +1,21 @@
+[
+  {
+    "label": "Docker: YOLO-Studio",
+    "command": "bash",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "args": [
+      "scripts/run_gui.sh"
+    ]
+  },
+  {
+    "label": "Python: 回归测试",
+    "command": "./.venv-editor/bin/python",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "args": [
+      "-m",
+      "pytest",
+      "-q",
+      "tests/test_regressions.py"
+    ]
+  }
+]
