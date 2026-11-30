@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from enum import Enum
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QLabel
 
-from ..annotations import Annotation, Detection, Polygon
+from app.annotations import Annotation, Detection, Polygon
+from app.config import DisplaySettings
+
+
+class AnnotationMode(str, Enum):
+    """画布交互标注模式。"""
+
+    DETECT = "detect"
+    SEGMENT = "segment"
+    SAM = "sam"
 
 
 def _contrast_text_color(bg_hex: str) -> QColor:
@@ -78,20 +88,13 @@ class ImageCanvas(QLabel):
         self._show_guide_lines = bool(enabled)
         self.update()
 
-    def set_display_settings(
-        self,
-        *,
-        show_guide_lines: bool,
-        zoom_step_percent: int,
-        keep_zoom_on_image_switch: bool,
-        annotation_line_width: int,
-        annotation_fill_enabled: bool,
-    ) -> None:
-        self._show_guide_lines = show_guide_lines
-        self._zoom_step_percent = max(5, min(50, zoom_step_percent))
-        self._keep_zoom_on_image_switch = keep_zoom_on_image_switch
-        self._annotation_line_width = max(1, min(6, annotation_line_width))
-        self._annotation_fill_enabled = annotation_fill_enabled
+    def set_display_settings(self, settings: DisplaySettings) -> None:
+        """应用画布显示配置。"""
+        self._show_guide_lines = settings.show_guide_lines
+        self._zoom_step_percent = max(5, min(50, settings.zoom_step_percent))
+        self._keep_zoom_on_image_switch = settings.keep_zoom_on_image_switch
+        self._annotation_line_width = max(1, min(6, settings.annotation_line_width))
+        self._annotation_fill_enabled = settings.annotation_fill_enabled
         self.update()
 
     @staticmethod
@@ -390,7 +393,7 @@ class ImageCanvas(QLabel):
         painter.setPen(_contrast_text_color(bg_hex))
         painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
 
-    def paintEvent(self, event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         bg = QColor("#0b0e14") if self._dark_mode else QColor("#e9eef5")
@@ -445,7 +448,7 @@ class ImageCanvas(QLabel):
         if self._polygon_draft:
             points = [QPointF(left + x * width, top + y * height) for x, y in self._polygon_draft]
             painter.setPen(QPen(QColor("#60a5fa"), 2, Qt.PenStyle.SolidLine))
-            for first, second in zip(points, points[1:]):
+            for first, second in zip(points, points[1:], strict=False):
                 painter.drawLine(first, second)
             if self._guide_position is not None:
                 gx, gy = self._guide_position
@@ -491,7 +494,7 @@ class ImageCanvas(QLabel):
                 ph = round(rect.height() / scale)
                 self._draw_badge(painter, rect.left(), rect.top(), f"{pw} × {ph} px", "#2563eb", self.rect())
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         # Allow panning in every mode via Middle Mouse Button or Alt+Left Drag.
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -567,7 +570,7 @@ class ImageCanvas(QLabel):
             self._start = event.position()
             self._draft = (self._start.x(), self._start.y(), self._start.x(), self._start.y())
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event) -> None:
         if self._show_guide_lines or self._polygon_draft:
             self._guide_position = (event.position().x(), event.position().y())
         if self._drag_handle:
@@ -664,13 +667,13 @@ class ImageCanvas(QLabel):
             return
         self.unsetCursor()
 
-    def leaveEvent(self, event) -> None:  # noqa: N802
+    def leaveEvent(self, event) -> None:
         self._guide_position = None
         self.unsetCursor()
         self.update()
         super().leaveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event) -> None:
         if self._drag_handle or self._drag_move or self._drag_vertex:
             changed = self._drag_changed
             self._drag_handle = None
@@ -710,7 +713,7 @@ class ImageCanvas(QLabel):
                 self.changed.emit()
         self.update()
 
-    def wheelEvent(self, event) -> None:  # noqa: N802
+    def wheelEvent(self, event) -> None:
         factor = 1 + self._zoom_step_percent / 100
         if event.angleDelta().y() > 0:
             self._set_zoom(self._zoom * factor, anchor=event.position())
@@ -718,7 +721,7 @@ class ImageCanvas(QLabel):
             self._set_zoom(self._zoom / factor, anchor=event.position())
         event.accept()
 
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event) -> None:
         if self._mode == "segment" and event.button() == Qt.MouseButton.LeftButton:
             self._finish_polygon()
 
@@ -734,7 +737,7 @@ class ImageCanvas(QLabel):
         self.changed.emit()
         self.update()
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
+    def keyPressEvent(self, event) -> None:
         if self._mode == "sam" and event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
             if self.undo_sam_point():
                 event.accept()

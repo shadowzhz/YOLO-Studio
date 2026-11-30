@@ -48,14 +48,14 @@ if "%MODE%"=="" set MODE=qt
 set GUI_ARGS=-e DISPLAY=%DISPLAY% -v /tmp/.X11-unix:/tmp/.X11-unix:rw
 if /i "%MODE%"=="tk" (
     echo 正在启动 Tkinter 简化界面...
-    set CMD_ARGS=python3 -m yolo_studio.gui
+    set CMD_ARGS=python3 -m app.tk_gui
 ) else if /i "%MODE%"=="bash" (
     echo 正在进入容器 Bash 终端...
     set GUI_ARGS=
     set CMD_ARGS=/bin/bash
 ) else (
     echo 正在启动 PySide6 完整界面...
-    set CMD_ARGS=python3 -m yolo_studio.qt_app
+    set CMD_ARGS=python3 -m app.qt_app
 )
 
 docker run -it --rm ^

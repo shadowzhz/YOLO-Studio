@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..capture import CameraCapture, save_frame
-from .helpers import parse_camera_source, populate_camera_combo
+from app.capture import CameraCapture, save_frame
+from app.ui_helpers import parse_camera_source, populate_camera_combo
 
 
 class CaptureDialog(QDialog):

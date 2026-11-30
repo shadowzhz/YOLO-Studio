@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
@@ -26,12 +26,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..settings import default_model_dialog_path, resolve_model_path
-from ..tasks import TASKS
-from . import IMAGE_SUFFIXES
-from .helpers import parse_camera_source, populate_camera_combo
-from .icons import vector_icon
-from .themes import get_tokens
+from app.config import (
+    DEFAULT_VALIDATION_MODEL,
+    DEFAULT_VALIDATION_OUTPUT_DIR,
+    default_model_dialog_path,
+    resolve_model_path,
+)
+from app.inference import BatchInferenceConfig, InferenceSourceKind, run_batch_inference, run_camera_inference
+from app.tasks import TaskManager
+from app.ui_helpers import parse_camera_source, populate_camera_combo
+from app.ui_icons import vector_icon
+from app.ui_themes import get_tokens
 
 
 class ValidationPage(QWidget):
@@ -44,8 +49,9 @@ class ValidationPage(QWidget):
     frame_ready = Signal(QImage)
     job_finished = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, task_manager: TaskManager | None = None) -> None:
         super().__init__()
+        self._tasks = task_manager if task_manager is not None else TaskManager()
         self._dark_mode = True
         self._is_running = False
         self._stop_event = threading.Event()
@@ -56,7 +62,7 @@ class ValidationPage(QWidget):
         self._output_index = -1
         self._last_output_dir: Path | None = None
 
-        self.model = QLineEdit("best.pt")
+        self.model = QLineEdit(DEFAULT_VALIDATION_MODEL)
         self.image = QLineEdit()
         self.camera_select = QComboBox()
         self.camera_select.setEditable(True)
@@ -69,7 +75,7 @@ class ValidationPage(QWidget):
         self.source_kind.addItem("单张图片", "image")
         self.source_kind.addItem("图片目录", "folder")
         self.source_kind.addItem("视频文件", "video")
-        self.output_dir = QLineEdit("runs/validation")
+        self.output_dir = QLineEdit(DEFAULT_VALIDATION_OUTPUT_DIR)
         self.confidence = QDoubleSpinBox()
         self.confidence.setRange(0.0, 1.0)
         self.confidence.setDecimals(2)
@@ -239,7 +245,7 @@ class ValidationPage(QWidget):
     def open_output_folder(self) -> None:
         target = self._last_output_dir
         if target is None or not target.exists():
-            candidate = Path(self.output_dir.text().strip() or "runs/validation")
+            candidate = Path(self.output_dir.text().strip() or DEFAULT_VALIDATION_OUTPUT_DIR)
             target = candidate if candidate.exists() else candidate.parent
         target.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
@@ -355,7 +361,13 @@ class ValidationPage(QWidget):
             self.run_button.setText("停止实时推理")
             self.hud_badge.setText("正在连接摄像头…")
             self.status_changed.emit("正在启动实时摄像头推理...")
-            TASKS.submit(self, self._camera_work, (str(model_path), cam_source), on_cancel=self.job_finished.emit)
+            self._tasks.submit(
+                self,
+                lambda: self._camera_work(str(model_path), cam_source),
+                stop_event=self._stop_event,
+                on_status=self.status_changed.emit,
+                on_cancel=self.job_finished.emit,
+            )
         else:
             source = Path(self.image.text().strip())
             source_ok = source.is_dir() if kind == "folder" else source.is_file()
@@ -372,129 +384,69 @@ class ValidationPage(QWidget):
             self._stop_event.clear()
             self.run_button.setEnabled(True)
             self.run_button.setText("取消推理")
-            TASKS.submit(
+            output_dir = Path(self.output_dir.text())
+            self._tasks.submit(
                 self,
-                target=self._work,
-                args=(str(model_path), source, kind, confidence, Path(self.output_dir.text())),
+                lambda: self._work(str(model_path), source, kind, confidence, output_dir),
+                stop_event=self._stop_event,
+                on_status=self.status_changed.emit,
                 on_cancel=self.job_finished.emit,
             )
 
+    def _emit_bgr_frame(self, frame) -> None:
+        import cv2
+
+        h, w, ch = frame.shape
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        qimg = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+        self.frame_ready.emit(qimg)
+
+    def _current_confidence(self) -> float:
+        with self._confidence_lock:
+            return self._confidence_value
+
     def _camera_work(self, model_path: str, cam_source: int | str) -> None:
-        cap = None
         try:
-            import time
-
-            import cv2
-            from ultralytics import YOLO
-
-            self.status_changed.emit("正在加载模型权重...")
-            self.hud_changed.emit("加载模型中…")
-            model = YOLO(model_path)
-            self.status_changed.emit(f"正在连接摄像头 {cam_source}...")
-            cap = cv2.VideoCapture(cam_source)
-            if not cap.isOpened():
-                self.status_changed.emit(f"无法打开摄像头 {cam_source}，请检查设备序号或权限。")
-                self.hud_changed.emit("摄像头连接失败")
-                return
-
-            self.status_changed.emit(f"摄像头 {cam_source} 已连接，开始实时推理")
-            self.hud_changed.emit("实时推理中")
-            fps_time = time.time()
-            fps_count = 0
-            failures = 0
-            while not self._stop_event.is_set():
-                ret, frame = cap.read()
-                if not ret or frame is None:
-                    failures += 1
-                    if failures >= 30:
-                        raise RuntimeError("摄像头连续读取失败，请重新连接")
-                    self._stop_event.wait(0.05)
-                    continue
-                failures = 0
-
-                with self._confidence_lock:
-                    confidence = self._confidence_value
-                results = model.predict(frame, conf=confidence, verbose=False)
-                annotated = results[0].plot()
-
-                fps_count += 1
-                now = time.time()
-                if now - fps_time >= 1.0:
-                    fps = fps_count / (now - fps_time)
-                    fps_count = 0
-                    fps_time = now
-                    num_obj = len(results[0].boxes) if results[0].boxes is not None else 0
-                    summary = f"{fps:.1f} FPS · 目标 {num_obj}"
-                    self.hud_changed.emit(f"实时推理 · {summary}")
-                    self.status_changed.emit(f"实时推理中 - 帧率: {fps:.1f} FPS | 目标数: {num_obj}")
-
-                h, w, ch = annotated.shape
-                rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                qimg = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
-                self.frame_ready.emit(qimg)
-                time.sleep(0.001)
+            run_camera_inference(
+                model_path=model_path,
+                camera_source=cam_source,
+                get_confidence=self._current_confidence,
+                stop_event=self._stop_event,
+                on_frame=self._emit_bgr_frame,
+                on_hud=self.hud_changed.emit,
+                on_status=self.status_changed.emit,
+            )
         except Exception as exc:
             self.status_changed.emit(f"实时推理异常：{exc}")
             self.hud_changed.emit("推理异常")
         finally:
-            if cap is not None and cap.isOpened():
-                cap.release()
             self.job_finished.emit()
 
     def _work(self, model_path: str, source: Path, kind: str, confidence: float, output_dir: Path) -> None:
         try:
-            from ultralytics import YOLO
-
-            model = YOLO(model_path)
-            source = source.resolve()
-            output_dir = output_dir.resolve()
-            if (kind == "folder" and output_dir == source) or (kind != "folder" and output_dir == source.parent):
-                raise ValueError("输出目录不能与输入目录相同，以免覆盖源文件")
-            output_dir.mkdir(parents=True, exist_ok=True)
-            self._last_output_dir = output_dir
-            if kind == "video":
-                for _ in model.predict(
-                    str(source),
-                    conf=confidence,
-                    save=True,
-                    stream=True,
-                    project=str(output_dir.parent),
-                    name=output_dir.name,
-                    exist_ok=True,
-                    verbose=False,
-                ):
-                    if self._stop_event.is_set():
-                        self.status_changed.emit("视频推理已取消")
-                        self.hud_changed.emit("已取消")
-                        return
-                self.hud_changed.emit("视频推理完成")
-                self.status_changed.emit(f"视频推理完成，结果目录：{output_dir}")
-                return
-            sources = (
-                [source]
-                if kind == "image"
-                else sorted(
-                    path
-                    for path in source.rglob("*")
-                    if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES and not path.resolve().is_relative_to(output_dir)
-                )
+            self._last_output_dir = output_dir.resolve()
+            result = run_batch_inference(
+                BatchInferenceConfig(
+                    model_path=model_path,
+                    source=source,
+                    kind=InferenceSourceKind(kind),
+                    confidence=confidence,
+                    output_dir=output_dir,
+                ),
+                stop_event=self._stop_event,
+                on_status=self.status_changed.emit,
             )
-            outputs: list[str] = []
-            for image_path in sources:
-                if self._stop_event.is_set():
-                    self.status_changed.emit("推理已取消")
-                    self.hud_changed.emit("已取消")
-                    return
-                result = model.predict(str(image_path), conf=confidence, verbose=False)[0]
-                output = output_dir / (image_path.relative_to(source) if kind == "folder" else image_path.name)
-                output.parent.mkdir(parents=True, exist_ok=True)
-                result.save(filename=str(output))
-                outputs.append(str(output))
-            if outputs:
+            if result.cancelled:
+                self.hud_changed.emit("已取消")
+                return
+            if kind == InferenceSourceKind.VIDEO.value:
+                self.hud_changed.emit("视频推理完成")
+                return
+            if result.output_images:
+                outputs = list(result.output_images)
                 self.results_ready.emit(outputs)
                 self.preview_ready.emit(outputs[0])
-            self.hud_changed.emit(f"完成 · {len(sources)} 张")
-            self.status_changed.emit(f"图片推理完成，共处理 {len(sources)} 张")
+            self.hud_changed.emit(f"完成 · {result.processed_count} 张")
         except Exception as exc:
             self.hud_changed.emit("推理失败")
             self.status_changed.emit(f"推理失败：{exc}")
@@ -531,7 +483,7 @@ class ValidationPage(QWidget):
             )
         )
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if self._last_pixmap is not None and not self._last_pixmap.isNull():
             self.preview.setPixmap(
@@ -544,4 +496,4 @@ class ValidationPage(QWidget):
 
     def stop(self) -> None:
         if self._is_running:
-            TASKS.cancel(self)
+            self._tasks.cancel(self)

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _ROOT = str(Path(__file__).resolve().parent)
 if _ROOT not in sys.path:
@@ -45,10 +45,10 @@ def _launch_docker_gui() -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Launch the PySide6 desktop UI with no arguments, or delegate CLI commands when given."""
+    """无参数时启动 PySide6 桌面界面，有参数时转发给命令行入口。"""
     args = sys.argv[1:] if argv is None else argv
     if args:
-        from yolo_studio.__main__ import main as cli_main
+        from app.cli import main as cli_main
 
         if argv is not None:
             saved = sys.argv[:]
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> None:
             cli_main()
         return
 
-    from yolo_studio.qt_app import main as qt_main
+    from app.qt_app import main as qt_main
 
     qt_main()
 

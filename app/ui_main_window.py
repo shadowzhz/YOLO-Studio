@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,35 +23,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..settings import AppSettings, SettingsStore
-from ..tasks import TASKS
-from . import ASSETS_DIR
-from .annotation_page import AnnotationPage
-from .helpers import PreventWheelSwitchFilter
-from .icons import vector_icon
-from .settings_pages import AboutPage, SettingsPage, ShortcutSettingsPage
-from .themes import apply_app_palette, build_theme_stylesheet, get_tokens, resolve_dark_mode
-from .training_page import TrainingPage
-from .validation_page import ValidationPage
-
-
-def _resolve_saved_path(value: str, fallback: str = "") -> str:
-    """Resolve persisted paths across native and container (/workspace) environments."""
-    text = value.strip()
-    if not text:
-        return fallback
-    candidate = Path(text)
-    if candidate.exists():
-        return text
-    if text == "/workspace":
-        return str(Path.cwd())
-    if text.startswith("/workspace/"):
-        rel = text[len("/workspace/") :].strip("/")
-        local = Path.cwd() / rel if rel else Path.cwd()
-        if local.exists():
-            return str(local)
-        return fallback
-    return text
+from app.config import (
+    ASSETS_DIR,
+    DEFAULT_TRAIN_PROJECT,
+    DEFAULT_VALIDATION_OUTPUT_DIR,
+    AppSettings,
+    DisplaySettings,
+    SettingsStore,
+    ShortcutSettings,
+    resolve_saved_path,
+)
+from app.tasks import TaskManager
+from app.ui_annotation_page import AnnotationPage
+from app.ui_helpers import PreventWheelSwitchFilter
+from app.ui_icons import vector_icon
+from app.ui_settings_pages import AboutPage, SettingsPage, ShortcutSettingsPage
+from app.ui_themes import apply_app_palette, build_theme_stylesheet, get_tokens, resolve_dark_mode
+from app.ui_training_page import TrainingPage
+from app.ui_validation_page import ValidationPage
 
 
 class MainWindow(QMainWindow):
@@ -61,10 +50,11 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon(str(ASSETS_DIR / "app.svg")))
         self.resize(1280, 800)
         self._resolved_dark = True
+        self.task_manager = TaskManager()
         self.settings_store = SettingsStore()
-        self.annotation = AnnotationPage()
-        self.training = TrainingPage()
-        self.validation = ValidationPage()
+        self.annotation = AnnotationPage(task_manager=self.task_manager)
+        self.training = TrainingPage(task_manager=self.task_manager)
+        self.validation = ValidationPage(task_manager=self.task_manager)
         self.settings = SettingsPage()
         self.shortcuts = ShortcutSettingsPage()
         self.about = AboutPage(config_dir=self.settings_store.path.parent)
@@ -117,15 +107,15 @@ class MainWindow(QMainWindow):
 
     def _restore_settings(self) -> None:
         settings = self.settings_store.load()
-        self.annotation.project_root.setText(_resolve_saved_path(settings.last_project, ""))
-        self.annotation.sam_model.setText(_resolve_saved_path(settings.sam_model, "sam2.1_t.pt"))
-        self.training.model.setText(_resolve_saved_path(settings.training_model, "yolo11n.pt"))
-        self.training.use_dataset(_resolve_saved_path(settings.training_data, "data.yaml"))
-        training_project = _resolve_saved_path(settings.training_project, "runs/train")
-        if training_project and training_project != "runs/train":
+        self.annotation.project_root.setText(resolve_saved_path(settings.last_project, ""))
+        self.annotation.sam_model.setText(resolve_saved_path(settings.sam_model, "sam2.1_t.pt"))
+        self.training.model.setText(resolve_saved_path(settings.training_model, "yolo11n.pt"))
+        self.training.use_dataset(resolve_saved_path(settings.training_data, "data.yaml"))
+        training_project = resolve_saved_path(settings.training_project, DEFAULT_TRAIN_PROJECT)
+        if training_project and training_project != DEFAULT_TRAIN_PROJECT:
             self.training.project.setText(training_project)
-        self.validation.model.setText(_resolve_saved_path(settings.validation_model, "best.pt"))
-        self.validation.output_dir.setText(_resolve_saved_path(settings.validation_output_dir, "runs/validation"))
+        self.validation.model.setText(resolve_saved_path(settings.validation_model, "best.pt"))
+        self.validation.output_dir.setText(resolve_saved_path(settings.validation_output_dir, DEFAULT_VALIDATION_OUTPUT_DIR))
         self.settings.theme.setCurrentText(settings.theme)
         self.settings.load_display_settings(settings)
         self.shortcuts.load_settings(settings)
@@ -134,11 +124,19 @@ class MainWindow(QMainWindow):
         self._update_theme_button_text(settings.theme)
 
     def _save_settings(self) -> None:
+        display = self.settings.display_settings()
+        shortcuts = self.shortcuts.values()
         self.settings_store.save(
             AppSettings(
                 theme=self.settings.theme.currentText(),
-                **self.settings.display_settings(),
-                **self.shortcuts.values(),
+                show_guide_lines=display.show_guide_lines,
+                zoom_step_percent=display.zoom_step_percent,
+                keep_zoom_on_image_switch=display.keep_zoom_on_image_switch,
+                annotation_line_width=display.annotation_line_width,
+                annotation_fill_enabled=display.annotation_fill_enabled,
+                previous_image_shortcut=shortcuts.previous_image_shortcut,
+                next_image_shortcut=shortcuts.next_image_shortcut,
+                save_annotation_shortcut=shortcuts.save_annotation_shortcut,
                 last_project=self.annotation.project_root.text().strip(),
                 sam_model=self.annotation.sam_model.text().strip(),
                 training_model=self.training.model.text().strip(),
@@ -154,19 +152,19 @@ class MainWindow(QMainWindow):
             self.settings.show_guide_lines.setChecked(checked)
 
     def _apply_display_settings(self, values: object) -> None:
-        if isinstance(values, dict):
-            self.annotation.canvas.set_display_settings(**values)
-            if "show_guide_lines" in values and hasattr(self.annotation, "guide_btn"):
-                self.annotation.guide_btn.blockSignals(True)
-                self.annotation.guide_btn.setChecked(bool(values["show_guide_lines"]))
-                self.annotation.guide_btn.blockSignals(False)
+        if not isinstance(values, DisplaySettings):
+            return
+        self.annotation.canvas.set_display_settings(values)
+        self.annotation.guide_btn.blockSignals(True)
+        self.annotation.guide_btn.setChecked(values.show_guide_lines)
+        self.annotation.guide_btn.blockSignals(False)
 
     def _apply_shortcuts(self, values: object) -> None:
-        if not isinstance(values, dict):
+        if not isinstance(values, ShortcutSettings):
             return
-        self.annotation._save_shortcut.setKey(QKeySequence(str(values["save_annotation_shortcut"])))
-        self.annotation._previous_shortcut.setKey(QKeySequence(str(values["previous_image_shortcut"])))
-        self.annotation._next_shortcut.setKey(QKeySequence(str(values["next_image_shortcut"])))
+        self.annotation._save_shortcut.setKey(QKeySequence(values.save_annotation_shortcut))
+        self.annotation._previous_shortcut.setKey(QKeySequence(values.previous_image_shortcut))
+        self.annotation._next_shortcut.setKey(QKeySequence(values.next_image_shortcut))
 
     def _use_dataset_yaml(self, path: str) -> None:
         self.training.use_dataset(path)
@@ -285,8 +283,6 @@ class MainWindow(QMainWindow):
         self._update_theme_button_text(theme)
 
     def _update_theme_button_text(self, theme: str) -> None:
-        if not hasattr(self, "theme_button"):
-            return
         resolved_dark = resolve_dark_mode(theme, QApplication.instance())
         t = get_tokens(resolved_dark)
         icon_name = "sun" if resolved_dark else "moon"
@@ -338,15 +334,11 @@ class MainWindow(QMainWindow):
         bar.addPermanentWidget(self.status_right_panel)
 
     def _set_status_message(self, message: str) -> None:
-        if hasattr(self, "status_message_label"):
-            self.status_message_label.setText(message)
-            self.status_message_label.setToolTip(message)
-        else:
-            self.statusBar().showMessage(message)
+        self.status_message_label.setText(message)
+        self.status_message_label.setToolTip(message)
 
     def _update_task_badge(self) -> None:
-        if hasattr(self, "status_task_badge"):
-            self.status_task_badge.setVisible(TASKS.busy)
+        self.status_task_badge.setVisible(self.task_manager.busy)
 
     def _update_status_project(self, root: str) -> None:
         root = root.strip()
@@ -377,17 +369,17 @@ class MainWindow(QMainWindow):
         self.validation.set_dark_mode(resolved_dark)
         self._update_theme_button_text(theme)
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         try:
             self.annotation.save_current()
         except OSError as exc:
             QMessageBox.warning(self, "保存失败", str(exc))
             event.ignore()
             return
-        if TASKS.busy:
-            TASKS.cancel(self.training)
-            TASKS.cancel(self.validation)
-            TASKS.cancel(self.annotation)
+        if self.task_manager.busy:
+            self.task_manager.cancel(self.training)
+            self.task_manager.cancel(self.validation)
+            self.task_manager.cancel(self.annotation)
             QMessageBox.information(
                 self,
                 "正在结束任务",
@@ -395,7 +387,7 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
-        TASKS.shutdown()
+        self.task_manager.shutdown()
         self._task_badge_timer.stop()
         self.annotation._sam_timer.stop()
         self.validation.stop()

@@ -4,7 +4,7 @@
 1. 将训练并转换生成的 .mud 和 .cvimodel 文件拷贝至 MaixCAM (例如 /root/models/yolov5s.mud)
 2. 在 MaixCAM 终端执行: python3 maixcam_uart_demo.py
 """
-from maix import camera, display, image, nn, app, uart
+from maix import app, camera, display, image, nn, uart
 
 # 1. 加载模型
 detector = nn.YOLOv5(model="/root/models/yolov5s.mud", dual_buff=True)

@@ -1,16 +1,19 @@
-"""Small desktop shell around the recovered core workflow."""
+"""轻量级 Tkinter 桌面训练入口。"""
 
 from __future__ import annotations
 
 import queue
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
-from .training import TrainingConfig, train
+from app.training import TrainingConfig, train
 
 
 class App(tk.Tk):
+    """基于 Tkinter 的极简 YOLO 训练窗口。"""
+
     def __init__(self) -> None:
         super().__init__()
         self.title("YOLO Studio")
@@ -29,7 +32,9 @@ class App(tk.Tk):
             ttk.Label(panel, text=title).grid(row=row, column=0, sticky="w", pady=6)
             ttk.Entry(panel, textvariable=variable, width=72).grid(row=row, column=1, sticky="ew", pady=6)
             if title == "数据集 YAML":
-                ttk.Button(panel, text="浏览", command=lambda v=variable, t=title: self._browse(v, t)).grid(row=row, column=2, padx=(8, 0))
+                ttk.Button(panel, text="浏览", command=lambda v=variable, t=title: self._browse(v, t)).grid(
+                    row=row, column=2, padx=(8, 0)
+                )
         panel.columnconfigure(1, weight=1)
         actions = ttk.Frame(panel)
         actions.grid(row=len(fields), column=0, columnspan=3, sticky="ew", pady=(18, 8))
@@ -45,12 +50,12 @@ class App(tk.Tk):
         if selected:
             variable.set(selected)
 
-    def _run(self, function, *args) -> None:
-        threading.Thread(target=self._worker, args=(function, *args), daemon=True).start()
+    def _run(self, function: Callable[[], str]) -> None:
+        threading.Thread(target=self._worker, args=(function,), daemon=True).start()
 
-    def _worker(self, function, *args) -> None:
+    def _worker(self, function: Callable[[], str]) -> None:
         try:
-            result = function(*args)
+            result = function()
             self._events.put(f"完成：{result}")
         except Exception as exc:
             self._events.put(f"错误：{exc}")
@@ -74,6 +79,7 @@ class App(tk.Tk):
 
 
 def main() -> None:
+    """启动 Tkinter 桌面界面主循环。"""
     App().mainloop()
 
 

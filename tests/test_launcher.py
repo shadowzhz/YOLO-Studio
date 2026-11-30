@@ -2,14 +2,14 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 import venv
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import main as launcher
 
@@ -124,7 +124,7 @@ class LauncherSubprocessTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             arguments = result.stdout.splitlines()
-            self.assertEqual(arguments[-4:], ["yolo-tool:latest", "python3", "-m", "yolo_studio.qt_app"])
+            self.assertEqual(arguments[-4:], ["yolo-tool:latest", "python3", "-m", "app.qt_app"])
             self.assertIn(f"{root}:/workspace", arguments)
             self.assertNotIn("-it", arguments)
 
@@ -134,10 +134,10 @@ class LauncherSubprocessTests(unittest.TestCase):
             shutil.copyfile(launcher.__file__, root / "main.py")
             environment = root / ".venv"
             venv.EnvBuilder(with_pip=False).create(environment)
-            package = root / "yolo_studio"
+            package = root / "app"
             package.mkdir()
             (package / "__init__.py").touch()
-            (package / "__main__.py").write_text(
+            (package / "cli.py").write_text(
                 "import json, sys\n"
                 "def main():\n"
                 "    print(json.dumps({'prefix': sys.prefix, 'args': sys.argv[1:]}))\n"
@@ -146,7 +146,7 @@ class LauncherSubprocessTests(unittest.TestCase):
             )
             # Run from outside the project to verify paths are script-relative.
             result = subprocess.run(
-                [sys.executable, str(root / "main.py"), "train", "--name", "有 空格"],
+                [sys._base_executable, str(root / "main.py"), "train", "--name", "有 空格"],
                 cwd=root.parent,
                 capture_output=True,
                 text=True,

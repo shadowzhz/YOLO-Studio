@@ -14,30 +14,30 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QMessageBox
 
-from yolo_studio.__main__ import main as cli_main
-from yolo_studio.annotations import Detection, load_annotations
-from yolo_studio.dataset import (
+from app.annotations import Detection, load_annotations
+from app.cli import main as cli_main
+from app.config import resolve_saved_path as _resolve_saved_path
+from app.dataset import (
     DatasetError,
     make_dataset_yaml,
     prepare_project_structure,
     remove_unused_class,
     split_annotated_dataset,
 )
-from yolo_studio.maixcam import (
+from app.maixcam import (
     collect_calibration_images,
     detect_model_info,
     generate_maixpy_script,
     generate_mud_file,
     prune_and_clean_onnx,
 )
-from yolo_studio.qt_app import (
+from app.qt_app import (
     AnnotationPage,
     MainWindow,
     TrainingPage,
     ValidationPage,
     _relaunch_with_cuda_runtime,
 )
-from yolo_studio.ui.main_window import _resolve_saved_path
 
 
 class RegressionTests(unittest.TestCase):
@@ -248,13 +248,12 @@ class RegressionTests(unittest.TestCase):
 
     def test_cli_export_supports_maixcam(self):
         captured = []
-        with patch("yolo_studio.__main__.export_model", side_effect=lambda cfg: captured.append(cfg) or "out"):
-            with patch.object(
-                sys,
-                "argv",
-                ["yolo_studio", "export", "--model", "best.pt", "--format", "maixcam", "--imgsz", "224x320", "--quantize", "BF16"],
-            ):
-                cli_main()
+        with patch("app.cli.export_model", side_effect=lambda cfg: captured.append(cfg) or "out"), patch.object(
+            sys,
+            "argv",
+            ["app", "export", "--model", "best.pt", "--format", "maixcam", "--imgsz", "224x320", "--quantize", "BF16"],
+        ):
+            cli_main()
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0].format, "maixcam")
         self.assertEqual(captured[0].imgsz, "224x320")
@@ -263,7 +262,7 @@ class RegressionTests(unittest.TestCase):
         import io
         from contextlib import redirect_stderr
 
-        with patch.object(sys, "argv", ["yolo_studio", "export", "--model", "best.pt", "--format", "onnx", "--imgsz", "224x320"]):
+        with patch.object(sys, "argv", ["app", "export", "--model", "best.pt", "--format", "onnx", "--imgsz", "224x320"]):
             with redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     cli_main()
@@ -298,16 +297,16 @@ class RegressionTests(unittest.TestCase):
     def test_root_main_entrypoint_dispatch(self):
         import main as root_main
 
-        with patch("yolo_studio.qt_app.main") as qt_main:
+        with patch("app.qt_app.main") as qt_main:
             root_main.main([])
         qt_main.assert_called_once_with()
 
-        with patch("yolo_studio.__main__.main") as cli_entry:
+        with patch("app.cli.main") as cli_entry:
             root_main.main(["validate", "dataset"])
         cli_entry.assert_called_once_with()
 
     def test_resolve_model_path_checks_models_dir(self):
-        from yolo_studio.settings import default_model_dialog_path, resolve_model_path
+        from app.config import default_model_dialog_path, resolve_model_path
 
         models_dir = self.root / "models"
         models_dir.mkdir()
@@ -323,9 +322,9 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(resolve_model_path("nonexistent_model_name_xyz.pt"), "nonexistent_model_name_xyz.pt")
 
     def test_theme_tokens_and_vector_icons(self):
-        from yolo_studio.ui import ASSETS_DIR
-        from yolo_studio.ui.icons import vector_icon
-        from yolo_studio.ui.themes import build_theme_stylesheet
+        from app.config import ASSETS_DIR
+        from app.ui_icons import vector_icon
+        from app.ui_themes import build_theme_stylesheet
 
         dark_qss = build_theme_stylesheet(True, ASSETS_DIR)
         light_qss = build_theme_stylesheet(False, ASSETS_DIR)
@@ -431,7 +430,7 @@ class RegressionTests(unittest.TestCase):
     def test_portable_settings_and_launcher_paths(self):
         import importlib.util
 
-        from yolo_studio.settings import SettingsStore, default_model_dialog_path, resolve_model_path
+        from app.config import SettingsStore, default_model_dialog_path, resolve_model_path
 
         launch_path = Path(__file__).resolve().parent.parent / "packaging" / "launch.py"
         spec = importlib.util.spec_from_file_location("portable_launch", launch_path)
@@ -447,15 +446,14 @@ class RegressionTests(unittest.TestCase):
         other_cwd = self.root / "empty_cwd"
         other_cwd.mkdir()
 
-        with patch("pathlib.Path.cwd", return_value=other_cwd):
-            with patch.dict(
-                os.environ,
-                {"YOLO_STUDIO_HOME": str(bundle), "YOLO_STUDIO_CONFIG_DIR": str(config_dir)},
-                clear=False,
-            ):
-                self.assertEqual(Path(resolve_model_path("portable_test.pt")), weight)
-                self.assertEqual(Path(default_model_dialog_path("missing.pt")), bundle / "models")
-                self.assertEqual(SettingsStore().path, config_dir / "app_settings.json")
+        with patch("pathlib.Path.cwd", return_value=other_cwd), patch.dict(
+            os.environ,
+            {"YOLO_STUDIO_HOME": str(bundle), "YOLO_STUDIO_CONFIG_DIR": str(config_dir)},
+            clear=False,
+        ):
+            self.assertEqual(Path(resolve_model_path("portable_test.pt")), weight)
+            self.assertEqual(Path(default_model_dialog_path("missing.pt")), bundle / "models")
+            self.assertEqual(SettingsStore().path, config_dir / "app_settings.json")
 
         with patch.object(portable_launch, "_is_writable_dir", return_value=False):
             with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local_app"), "XDG_DATA_HOME": str(self.root / "xdg_data")}, clear=False):
@@ -463,18 +461,17 @@ class RegressionTests(unittest.TestCase):
                 self.assertTrue(fallback.is_dir())
                 self.assertNotEqual(fallback, bundle)
 
-        with patch("yolo_studio.__main__.main") as cli_main:
-            with patch.dict(os.environ, {}, clear=False):
-                portable_launch.main(["validate", str(self.root)])
-                self.assertTrue(os.environ["YOLO_AUTOINSTALL"] == "false")
-                self.assertTrue(os.environ["YOLO_STUDIO_CONFIG_DIR"].endswith("config"))
+        with patch("app.cli.main") as cli_main, patch.dict(os.environ, {}, clear=False):
+            portable_launch.main(["validate", str(self.root)])
+            self.assertTrue(os.environ["YOLO_AUTOINSTALL"] == "false")
+            self.assertTrue(os.environ["YOLO_STUDIO_CONFIG_DIR"].endswith("config"))
         cli_main.assert_called_once_with()
 
     def test_file_dialog_stylesheet_contrast_and_cascade(self):
         from PySide6.QtWidgets import QFileDialog
 
-        from yolo_studio.ui import ASSETS_DIR
-        from yolo_studio.ui.themes import apply_app_palette, build_theme_stylesheet
+        from app.config import ASSETS_DIR
+        from app.ui_themes import apply_app_palette, build_theme_stylesheet
 
         for dark in (False, True):
             qss = build_theme_stylesheet(dark, ASSETS_DIR)

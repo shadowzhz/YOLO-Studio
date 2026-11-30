@@ -153,7 +153,7 @@ def get_tokens(resolved_dark: bool) -> ThemeTokens:
 
 def resolve_dark_mode(theme: str, app: QApplication | None = None) -> bool:
     is_dark = True
-    if app is not None and hasattr(app, "styleHints") and hasattr(app.styleHints(), "colorScheme"):
+    if app is not None:
         is_dark = app.styleHints().colorScheme() != Qt.ColorScheme.Light
     return (theme == "深色") or (theme == "跟随系统" and is_dark)
 

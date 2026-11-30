@@ -1,16 +1,15 @@
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from ultralytics import YOLO
 
 CURRENT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = CURRENT_DIR.parent
-for _candidate in (ROOT_DIR, ROOT_DIR / "app"):
-    if (_candidate / "yolo_studio").is_dir() and str(_candidate) not in sys.path:
-        sys.path.insert(0, str(_candidate))
+if (ROOT_DIR / "app").is_dir() and str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from yolo_studio.settings import resolve_model_path
-from yolo_studio.training import detect_training_device
+from app.config import resolve_model_path  # noqa: E402
+from app.training import detect_training_device  # noqa: E402
 
 model = YOLO(resolve_model_path("yolo11n.pt"))
 

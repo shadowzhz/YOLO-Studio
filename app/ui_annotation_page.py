@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -27,20 +27,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..annotations import Detection, load_annotations, save_annotations
-from ..dataset import (
+from app.annotations import Detection, load_annotations, save_annotations
+from app.config import DEFAULT_SAM_MODEL
+from app.dataset import (
     DatasetError,
-    _source_images,
+    find_source_images,
     prepare_project_structure,
     remove_unused_class,
     split_annotated_dataset,
 )
-from ..sam import SamAnnotator, main_mask_contour
-from ..tasks import TASKS
-from .canvas import ImageCanvas
-from .capture_dialog import CaptureDialog
-from .icons import vector_icon
-from .themes import get_tokens
+from app.sam import SamAnnotator, SamResult, run_sam_segmentation
+from app.tasks import TaskManager
+from app.ui_canvas import ImageCanvas
+from app.ui_capture_dialog import CaptureDialog
+from app.ui_icons import vector_icon
+from app.ui_themes import get_tokens
 
 
 class AnnotationPage(QWidget):
@@ -52,12 +53,14 @@ class AnnotationPage(QWidget):
     sam_failed = Signal(str)
     guide_toggled = Signal(bool)
 
-    def __init__(self) -> None:
+    def __init__(self, task_manager: TaskManager | None = None) -> None:
         super().__init__()
+        self._tasks = task_manager if task_manager is not None else TaskManager()
         self._dark_mode = True
         self.images: list[Path] = []
         self.visible_indices: list[int] = []
         self.index = -1
+        self._counts: dict[str, int] | None = None
         self.project_root = QLineEdit()
         self.class_names = QLineEdit("目标")
         self.class_combo = QComboBox()
@@ -79,7 +82,7 @@ class AnnotationPage(QWidget):
         self.mode_combo.addItem("矩形框", "detect")
         self.mode_combo.addItem("分割多边形", "segment")
         self.mode_combo.addItem("SAM 点选", "sam")
-        self.sam_model = QLineEdit("sam2.1_t.pt")
+        self.sam_model = QLineEdit(DEFAULT_SAM_MODEL)
         self.sam_model.setPlaceholderText("SAM 模型文件或模型名")
         self.sam_output = QComboBox()
         self.sam_output.addItem("输出矩形框", "detect")
@@ -567,8 +570,15 @@ class AnnotationPage(QWidget):
         self._dirty = True
         self.status_changed.emit("有未保存的标注")
 
-    def _apply_sam_result(self, payload) -> None:
-        request, image, class_id, points, output = payload
+    def _apply_sam_result(self, payload: SamResult | tuple) -> None:
+        if isinstance(payload, SamResult):
+            request = payload.request_id
+            image = payload.image_path
+            class_id = payload.class_id
+            points = payload.normalized_points
+            output = payload.output_mode
+        else:
+            request, image, class_id, points, output = payload
         if request != self._sam_request or self._sam_pending:
             return
         if self.index < 0 or self.images[self.index] != image or self.canvas._class_id != class_id:
@@ -583,14 +593,14 @@ class AnnotationPage(QWidget):
         if self.index >= 0:
             self.save_current()
         root = Path(selected)
-        image_root, images = _source_images(root)
+        image_root, images = find_source_images(root)
         if image_root != root:
             try:
                 prepare_project_structure(root)
             except DatasetError as exc:
                 QMessageBox.warning(self, "打开项目", str(exc))
                 return
-            image_root, images = _source_images(root)
+            image_root, images = find_source_images(root)
         self.project_root.setText(str(root))
         self.index = -1
         self.images = images
@@ -608,13 +618,13 @@ class AnnotationPage(QWidget):
             QMessageBox.warning(self, "实时采集", "请先打开有效的项目目录。")
             return
         root = Path(root_text)
-        image_root, _ = _source_images(root)
+        image_root, _ = find_source_images(root)
         dialog = CaptureDialog(image_root, self)
         dialog.exec()
         if not dialog.saved_count:
             return
         current = self.images[self.index] if 0 <= self.index < len(self.images) else None
-        _, self.images = _source_images(root)
+        _, self.images = find_source_images(root)
         self.index = self.images.index(current) if current in self.images else -1
         self.apply_image_filter()
         self.update_stats()
@@ -786,8 +796,7 @@ class AnnotationPage(QWidget):
         self._sam_request += 1
         self._sam_pending = False
         self.canvas.set_mode(mode)
-        if hasattr(self, "sam_panel"):
-            self.sam_panel.setVisible(mode == "sam")
+        self.sam_panel.setVisible(mode == "sam")
         if mode in self._mode_buttons:
             self._mode_buttons[mode].setChecked(True)
         if mode in self.rail_mode_buttons:
@@ -914,7 +923,7 @@ class AnnotationPage(QWidget):
         self.class_combo.setCurrentIndex(len(names) - 1)
 
     def remove_current_class(self) -> None:
-        if TASKS.busy:
+        if self._tasks.busy:
             self.status_changed.emit("请等待后台任务结束后再删除类别")
             return
         names = self.current_class_names()
@@ -969,15 +978,17 @@ class AnnotationPage(QWidget):
         if not names:
             QMessageBox.warning(self, "划分数据集", "请至少保留一个类别。")
             return
-        if TASKS.busy:
+        if self._tasks.busy:
             self.status_changed.emit("请等待后台任务结束后再划分数据集")
             return
         self._stop_event.clear()
         self.setEnabled(False)
-        TASKS.submit(
+        ratio = float(self.split_ratio.currentData())
+        self._tasks.submit(
             self,
-            self._split_work,
-            (root, names, float(self.split_ratio.currentData())),
+            lambda: self._split_work(root, names, ratio),
+            stop_event=self._stop_event,
+            on_status=self.status_changed.emit,
             on_cancel=self.split_finished.emit,
         )
 
@@ -1033,7 +1044,7 @@ class AnnotationPage(QWidget):
         self.stats_changed.emit(total, labeled, unlabeled, negative)
 
     def update_stats(self, changed_image=None) -> None:
-        if changed_image is not None and hasattr(self, "_counts"):
+        if changed_image is not None and self._counts is not None:
             old = self._state_cache.pop(changed_image, "unlabeled")
             new = self._image_state(changed_image)
             self._counts[old] -= 1
@@ -1055,7 +1066,7 @@ class AnnotationPage(QWidget):
             labeled += state == "labeled"
             negative += state == "negative"
         unlabeled = max(0, total - labeled - negative)
-        self._counts = dict(labeled=labeled, negative=negative, unlabeled=unlabeled)
+        self._counts = {"labeled": labeled, "negative": negative, "unlabeled": unlabeled}
         self._apply_stats_ui(total, labeled, unlabeled, negative)
         self.image_list.blockSignals(True)
         current = self.image_list.currentRow()
@@ -1101,7 +1112,7 @@ class AnnotationPage(QWidget):
         self.status_changed.emit("已取消当前图片的负样本标记")
 
     def _run_pending_sam(self) -> None:
-        if self._sam_pending and not self._sam_busy and self not in TASKS._jobs:
+        if self._sam_pending and not self._sam_busy and not self._tasks.is_owner_busy(self):
             self._sam_pending = False
             if self.canvas.sam_points:
                 self.run_sam()
@@ -1119,7 +1130,7 @@ class AnnotationPage(QWidget):
         self._sam_busy = False
 
     def run_sam(self) -> None:
-        if self in TASKS._jobs:
+        if self._tasks.is_owner_busy(self):
             self.status_changed.emit("请等待当前页面任务结束")
             return
         if self._sam_busy:
@@ -1138,13 +1149,16 @@ class AnnotationPage(QWidget):
             return
         image = self.images[self.index]
         output = self.sam_output.currentData()
+        class_id = self.canvas._class_id
+        request_id = self._sam_request
         self._sam_pending = False
         self._sam_busy = True
         self.status_changed.emit("正在运行 SAM 分割")
-        TASKS.submit(
+        self._tasks.submit(
             self,
-            self._sam_work,
-            (image, points, labels, model, output, self.canvas._class_id, self._sam_request),
+            lambda: self._sam_work(image, points, labels, model, output, class_id, request_id),
+            stop_event=self._stop_event,
+            on_status=self.status_changed.emit,
             on_cancel=self._cancel_sam,
         )
 
@@ -1159,43 +1173,27 @@ class AnnotationPage(QWidget):
         request: int,
     ) -> None:
         try:
-            from PIL import Image
-
-            width, height = Image.open(image).size
-            pixel_points = [[x * width, y * height] for x, y in points]
             if self._sam_annotator is None or self._sam_model_path != model:
                 self._sam_annotator = SamAnnotator(model)
                 self._sam_model_path = model
-            results = self._sam_annotator.segment(image, points=pixel_points, labels=labels)
-            if not results or results[0].masks is None:
-                raise RuntimeError("模型没有返回有效掩膜")
-            masks = results[0].masks
-            if output == "segment":
-                positive_points = [point for point, label in zip(points, labels) if label == 1]
-                normalized, ignored, missed = main_mask_contour(masks, positive_points)
-            else:
-                polygons = masks.xy
-                if not polygons:
-                    raise RuntimeError("模型没有返回有效掩膜")
-                polygon = max(polygons, key=self._polygon_area)
-                normalized = tuple((float(x) / width, float(y) / height) for x, y in polygon)
-                ignored, missed = 0, False
-            if len(normalized) < 3:
-                raise RuntimeError("掩膜轮廓点不足")
-            self.sam_result_ready.emit((request, image, class_id, normalized, output))
+            result = run_sam_segmentation(
+                annotator=self._sam_annotator,
+                image_path=image,
+                points=points,
+                labels=labels,
+                output_mode=output,
+                class_id=class_id,
+                request_id=request,
+            )
+            self.sam_result_ready.emit(result)
             result_name = "矩形框" if output == "detect" else "多边形"
             message = f"SAM 完成，已生成{result_name}"
-            if ignored:
-                message += f"；已忽略 {ignored} 个分离区域，请检查目标是否完整"
-            if missed:
+            if result.ignored_components:
+                message += f"；已忽略 {result.ignored_components} 个分离区域，请检查目标是否完整"
+            if result.missed_positive_point:
                 message += "；正点未落在有效轮廓内，请检查结果"
             self.status_changed.emit(message)
         except Exception as exc:
             self.sam_failed.emit(str(exc))
         finally:
             self._sam_busy = False
-
-    @staticmethod
-    def _polygon_area(points: object) -> float:
-        values = [(float(x), float(y)) for x, y in points]  # type: ignore[misc]
-        return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(values, values[1:] + values[:1]))) / 2

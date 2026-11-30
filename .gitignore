@@ -1,6 +1,8 @@
 # 本地 Python 虚拟环境
 /.venv/
+/.venv-editor/
 /venv/
+.env
 
 # 字节码与缓存
 __pycache__/

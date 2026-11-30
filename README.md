@@ -70,7 +70,7 @@ uv pip install --python .venv/bin/python -r requirements.txt
 python3 main.py
 ```
 
-`main.py` 从系统 Python 启动时，会自动查找项目目录下的 `.venv`，其次是 `venv`，并使用其中的 Python 重新启动；GUI 和 CLI 均支持，参数原样保留。已使用虚拟环境或便携版运行时不会自动切换。原生运行的依赖需提前安装。Linux 上未使用虚拟环境、项目也没有可用的虚拟环境时，不带参数运行 `python3 main.py` 会调用 `scripts/run_gui.sh`，用 Docker 打开桌面界面。使用 `python3 -m yolo_studio.qt_app` 时仍需自行选择正确的 Python。
+`main.py` 从系统 Python 启动时，会自动查找项目目录下的 `.venv`，其次是 `venv`，并使用其中的 Python 重新启动；GUI 和 CLI 均支持，参数原样保留。已使用虚拟环境或便携版运行时不会自动切换。原生运行的依赖需提前安装。Linux 上未使用虚拟环境、项目也没有可用的虚拟环境时，不带参数运行 `python3 main.py` 会调用 `scripts/run_gui.sh`，用 Docker 打开桌面界面。使用 `python3 -m app.qt_app` 时仍需自行选择正确的 Python。
 
 ---
 
@@ -196,24 +196,24 @@ python3 main.py
 
 ```bash
 # 1. 校验标注数据集
-python3 -m yolo_studio validate /path/to/dataset --classes 80
+python3 -m app.cli validate /path/to/dataset --classes 80
 
 # 2. 切分数据集为训练集与验证集并生成 data.yaml
-python3 -m yolo_studio split /path/to/dataset person car dog --val-fraction 0.2
+python3 -m app.cli split /path/to/dataset person car dog --val-fraction 0.2
 
 # 3. 启动模型训练
-python3 -m yolo_studio train --model yolo11n.pt --data data.yaml --epochs 100 --imgsz 640 --device 0
+python3 -m app.cli train --model yolo11n.pt --data data.yaml --epochs 100 --imgsz 640 --device 0
 
 # 4. 导出通用模型 (ONNX) 或 MaixCAM 部署包
-python3 -m yolo_studio export --model best.pt --format onnx --imgsz 640
-python3 -m yolo_studio export --model best.pt --format maixcam --imgsz 224x320 --quantize INT8 --calib-dataset data.yaml
+python3 -m app.cli export --model best.pt --format onnx --imgsz 640
+python3 -m app.cli export --model best.pt --format maixcam --imgsz 224x320 --quantize INT8 --calib-dataset data.yaml
 ```
 
 ### 2. Python API
 
 #### MaixCAM 一键转换与导出
 ```python
-from yolo_studio import ExportConfig, export_model
+from app import ExportConfig, export_model
 
 output_dir = export_model(
     ExportConfig(
@@ -229,7 +229,7 @@ print(f"MaixCAM 部署包已生成至: {output_dir}")
 
 #### 模型训练与标注
 ```python
-from yolo_studio import TrainingConfig, train
+from app import TrainingConfig, train
 
 # 训练模型
 train(TrainingConfig(
@@ -293,8 +293,9 @@ train(TrainingConfig(
 YOLO-Studio/
 ├── main.py                     # 根目录便捷启动入口（无参数启动 Qt 界面，带参数转发至 CLI）
 ├── Dockerfile                  # YOLO Studio 基础运行镜像（含 PySide6/Qt 依赖、字体、onnx 工具）
+├── pyproject.toml              # 项目元信息、依赖与 Ruff 配置
 ├── requirements.txt            # 项目 Python 依赖声明
-├── models/                     # 本地基础权重目录（默认自动查找其中的 *.pt 模型）
+├── data/                       # 本地数据、权重与运行产物（datasets/、models/、runs/、app_settings.json）
 ├── packaging/                  # Windows 与 Linux 零环境便携打包脚本与统一启动器
 │   ├── launch.py               # 便携版跨平台入口（支持可写/只读目录回退与 CLI 转发）
 │   ├── requirements.txt        # 便携全量版固定依赖（含 CUDA 12.8 PyTorch）
@@ -304,30 +305,32 @@ YOLO-Studio/
 │   ├── run_gui.sh              # Linux Docker 一键启动脚本（挂载 X11、GPU 与 docker.sock）
 │   ├── run_gui.bat             # Windows Docker 启动脚本
 │   └── start_windows.bat       # Windows 原生 Python 虚拟环境一键安装启动
-├── yolo_studio/                # 核心源码包
+├── app/                        # 单层核心源码包
 │   ├── __init__.py             # 顶层符号导出
-│   ├── __main__.py             # 统一 CLI 命令行入口
+│   ├── cli.py                  # 统一 CLI 命令行入口
+│   ├── config.py               # 非敏感配置、常量、路径解析与本地设置存储
 │   ├── qt_app.py               # PySide6 桌面端启动入口与兼容导出
-│   ├── ui/                     # PySide6 界面组件与页面模块
-│   │   ├── canvas.py           # 交互式标注画布（框/多边形/SAM/缩放平移）
-│   │   ├── capture_dialog.py   # 摄像头实时采集弹窗
-│   │   ├── annotation_page.py  # 标注管理页
-│   │   ├── training_page.py    # 训练与导出页
-│   │   ├── validation_page.py  # 模型推理验证页
-│   │   ├── settings_pages.py   # 软件配置、快捷键与关于页
-│   │   ├── themes.py           # 暗/亮双主题调色板与样式表
-│   │   └── main_window.py      # 主窗口与导航协调
-│   ├── gui.py                  # Tkinter 轻量应急桌面端
+│   ├── tk_gui.py               # Tkinter 轻量应急桌面端
 │   ├── annotations.py          # YOLO 检测框与多边形标注序列化模型
-│   ├── capture.py              # 摄像头采集线程与防覆盖写图
-│   ├── charts.py               # 训练指标曲线控件
+│   ├── capture.py              # 摄像头采集线程、设备发现与防覆盖写图
 │   ├── sam.py                  # SAM 2 交互式分割标注引擎
 │   ├── dataset.py              # 数据集规范校验、坏标清洗与 Train/Val 划分
 │   ├── training.py             # Ultralytics 模型训练封装与中断控制
+│   ├── inference.py            # 图片/文件夹/视频/摄像头模型推理业务层
 │   ├── export.py               # 多格式模型导出调度器
 │   ├── maixcam.py              # MaixCAM TPU 裁剪、量化与编译流水线
 │   ├── tasks.py                # 后台单线程串行任务队列与取消控制
-│   ├── settings.py             # 本地配置存储与管理
+│   ├── ui_helpers.py           # Qt 辅助组件与训练日志转发流
+│   ├── ui_icons.py             # 矢量 SVG 图标生成
+│   ├── ui_themes.py            # 暗/亮双主题调色板与样式表
+│   ├── ui_charts.py            # 训练指标曲线控件
+│   ├── ui_canvas.py            # 交互式标注画布（框/多边形/SAM/缩放平移）
+│   ├── ui_capture_dialog.py    # 摄像头实时采集弹窗
+│   ├── ui_annotation_page.py   # 标注管理页
+│   ├── ui_training_page.py     # 训练与导出页
+│   ├── ui_validation_page.py   # 模型推理验证页
+│   ├── ui_settings_pages.py    # 软件配置、快捷键与关于页
+│   ├── ui_main_window.py       # 主窗口与导航协调
 │   └── assets/                 # 图标与界面矢量资源
 ├── examples/                   # 独立示例脚本与测试数据
 │   ├── README.md               # 示例使用指南

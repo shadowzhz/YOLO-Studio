@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import io
 import os
-from pathlib import Path
 import sys
 import traceback
+from datetime import datetime
+from pathlib import Path
 
 
 class _TeeTextIO(io.TextIOBase):
@@ -66,9 +66,9 @@ def _writable_data_dir(bundle_root: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> None:
     bundle_root = Path(__file__).resolve().parent.parent
-    app_dir = str(bundle_root / "app")
-    if app_dir not in sys.path:
-        sys.path.insert(0, app_dir)
+    bundle_dir = str(bundle_root)
+    if bundle_dir not in sys.path:
+        sys.path.insert(0, bundle_dir)
 
     data_root = _writable_data_dir(bundle_root)
     config_dir = data_root / "config"
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = sys.argv[1:] if argv is None else argv
     if args:
-        from yolo_studio.__main__ import main as cli_main
+        from app.cli import main as cli_main
 
         if argv is not None:
             saved_argv = sys.argv[:]
@@ -103,12 +103,12 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr = _TeeTextIO(log, orig_stderr)
         print(f"\n[{datetime.now().isoformat(timespec='seconds')}] YOLO Studio ({sys.platform})")
         try:
-            from yolo_studio.qt_app import main as qt_main
+            from app.qt_app import main as qt_main
 
             qt_main()
         except Exception:
             traceback.print_exc()
-            raise SystemExit(1)
+            raise SystemExit(1) from None
         finally:
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr

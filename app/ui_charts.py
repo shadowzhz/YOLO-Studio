@@ -1,16 +1,20 @@
-"""Training metric chart widgets."""
+"""训练指标实时折线图控件。"""
 
 from __future__ import annotations
+
+from dataclasses import asdict
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from app.training import EpochMetrics
+
 
 class TrainingChart(QWidget):
-    """Lightweight, theme-aware chart for per-epoch training metrics."""
+    """轻量级、支持主题切换与鼠标悬停提示的训练曲线图表控件。"""
 
-    def __init__(self, title: str, series: tuple[tuple[str, str, str], ...], fixed_max=None) -> None:
+    def __init__(self, title: str, series: tuple[tuple[str, str, str], ...], fixed_max: float | None = None) -> None:
         super().__init__()
         self.title = title
         self.series = series
@@ -23,22 +27,25 @@ class TrainingChart(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_dark_mode(self, dark: bool) -> None:
+        """切换深色或浅色图表配色。"""
         self._dark_mode = dark
         self.update()
 
     def clear(self) -> None:
+        """清空全部历史指标点。"""
         self.points.clear()
         self._hover_epoch = None
         self.update()
 
-    def add_point(self, point: dict) -> None:
-        self.points.append(point)
+    def add_point(self, point: EpochMetrics | dict) -> None:
+        """追加单个轮次指标点并刷新绘制。"""
+        self.points.append(asdict(point) if isinstance(point, EpochMetrics) else point)
         self.update()
 
     def _plot_rect(self) -> QRectF:
         return QRectF(52, 50, max(1.0, self.width() - 68), max(1.0, self.height() - 78))
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event) -> None:
         area = self._plot_rect()
         if not self.points or not area.left() <= event.position().x() <= area.right():
             if self._hover_epoch is not None:
@@ -58,13 +65,14 @@ class TrainingChart(QWidget):
         lines.extend(f"{label}: {float(point[key]):.6g}" for key, label, _ in self.series if point.get(key) is not None)
         self.setToolTip("\n".join(lines))
 
-    def leaveEvent(self, event) -> None:  # noqa: N802
+    def leaveEvent(self, event) -> None:
         if self._hover_epoch is not None:
             self._hover_epoch = None
             self.update()
         super().leaveEvent(event)
 
-    def paintEvent(self, event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:
+        del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         text = QColor("#f1f5f9") if self._dark_mode else QColor("#0f172a")
@@ -86,14 +94,16 @@ class TrainingChart(QWidget):
         small_font.setPointSizeF(8.5)
         painter.setFont(small_font)
 
-        # Latest readout badge on the top-right
         if self.points:
             latest = self.points[-1]
             latest_parts = [f"{label} {float(latest[key]):.4g}" for key, label, _ in self.series if latest.get(key) is not None]
             if latest_parts:
-                badge_text = " · ".join(latest_parts)
                 painter.setPen(muted)
-                painter.drawText(QRectF(120, 8, max(10.0, self.width() - 132), 22), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, badge_text)
+                painter.drawText(
+                    QRectF(120, 8, max(10.0, self.width() - 132), 22),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    " · ".join(latest_parts),
+                )
 
         legend_x = 12
         for key, label, color in self.series:
@@ -135,7 +145,6 @@ class TrainingChart(QWidget):
                 return area.center().x()
             return area.left() + 4 + (ep - low) / (high - low) * max(1.0, area.width() - 8)
 
-        # Hover vertical guide
         if self._hover_epoch is not None:
             hx = epoch_x(self._hover_epoch)
             guide_color = QColor("#60a5fa") if self._dark_mode else QColor("#2563eb")

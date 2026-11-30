@@ -1,10 +1,10 @@
-"""Qt desktop application entry point and compatibility facade."""
+"""PySide6 桌面应用启动入口与兼容导出。"""
 
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 try:
     from PySide6.QtCore import QLibraryInfo
@@ -13,38 +13,38 @@ try:
 except ImportError as exc:  # pragma: no cover - depends on local desktop runtime
     raise RuntimeError("Install the desktop extra: python -m pip install PySide6") from exc
 
-from .ui import ASSETS_DIR, IMAGE_SUFFIXES
-from .ui.annotation_page import AnnotationPage
-from .ui.canvas import ImageCanvas
-from .ui.capture_dialog import CaptureDialog
-from .ui.helpers import PreventWheelSwitchFilter, _FileDialogTranslator, _TrainingLogStream
-from .ui.main_window import MainWindow
-from .ui.settings_pages import AboutPage, SettingsPage, ShortcutSettingsPage
-from .ui.training_page import TrainingPage
-from .ui.validation_page import ValidationPage
+from app.config import ASSETS_DIR, IMAGE_SUFFIXES, is_frozen_runtime
+from app.ui_annotation_page import AnnotationPage
+from app.ui_canvas import ImageCanvas
+from app.ui_capture_dialog import CaptureDialog
+from app.ui_helpers import FileDialogTranslator, PreventWheelSwitchFilter, TrainingLogStream
+from app.ui_main_window import MainWindow
+from app.ui_settings_pages import AboutPage, SettingsPage, ShortcutSettingsPage
+from app.ui_training_page import TrainingPage
+from app.ui_validation_page import ValidationPage
 
 __all__ = [
     "ASSETS_DIR",
+    "IMAGE_SUFFIXES",
     "AboutPage",
     "AnnotationPage",
     "CaptureDialog",
-    "IMAGE_SUFFIXES",
+    "FileDialogTranslator",
     "ImageCanvas",
     "MainWindow",
     "PreventWheelSwitchFilter",
     "SettingsPage",
     "ShortcutSettingsPage",
+    "TrainingLogStream",
     "TrainingPage",
     "ValidationPage",
-    "_FileDialogTranslator",
-    "_TrainingLogStream",
     "main",
 ]
 
 
 def _relaunch_with_cuda_runtime() -> None:
-    """Optionally restart the GUI with an explicit interpreter set via YOLO_STUDIO_PYTHON."""
-    if getattr(sys, "frozen", False):
+    """当设置了 ``YOLO_STUDIO_PYTHON`` 时，使用指定解释器重启桌面端。"""
+    if is_frozen_runtime():
         return
     configured = os.environ.get("YOLO_STUDIO_PYTHON", "").strip()
     if not configured or os.environ.get("YOLO_CUDA_RELAUNCHED") == "1":
@@ -58,12 +58,12 @@ def _relaunch_with_cuda_runtime() -> None:
     except OSError:
         return
     os.environ["YOLO_CUDA_RELAUNCHED"] = "1"
-    os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(__file__).resolve().parent.parent / "config"))
-    os.execv(str(target), [str(target), "-m", "yolo_studio.qt_app", *sys.argv[1:]])
+    os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(__file__).resolve().parent.parent / "data"))
+    os.execv(str(target), [str(target), "-m", "app.qt_app", *sys.argv[1:]])
 
 
 def _register_bundled_fonts() -> None:
-    """Register bundled CJK/UI fonts so minimal Linux desktops render text cleanly."""
+    """注册随包分发的中文字体，确保精简 Linux 桌面环境显示清晰。"""
     candidates: list[Path] = []
     env_fonts = os.environ.get("YOLO_STUDIO_FONTS_DIR", "").strip()
     if env_fonts:
@@ -87,14 +87,14 @@ def _register_bundled_fonts() -> None:
 
 
 def main() -> None:
-    if getattr(sys, "frozen", False):
+    """初始化 Qt 应用、字体、中文翻译与主窗口并进入事件循环。"""
+    if is_frozen_runtime():
         os.chdir(Path(sys.executable).resolve().parent)
     _relaunch_with_cuda_runtime()
     app = QApplication([])
     _register_bundled_fonts()
-    # Qt's built-in dialogs need their own translations even when application
-    # strings are already Chinese (including in a C.UTF-8 Docker locale).
-    translator = _FileDialogTranslator(app)
+    # Qt 内置文件对话框在 C.UTF-8 等精简环境下仍需显式加载中文翻译文件。
+    translator = FileDialogTranslator(app)
     translations_dir = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     translator.load("qtbase_zh_CN", translations_dir)
     app.installTranslator(translator)

@@ -1,15 +1,18 @@
+"""YOLO Studio 命令行入口。"""
+
 from __future__ import annotations
 
 import argparse
-import runpy
 
-from .dataset import make_dataset_yaml, split_annotated_dataset, validate_dataset
-from .export import ExportConfig, export_model
-from .training import TrainingConfig, detect_training_device, train
+from app.config import DEFAULT_TRAIN_PROJECT
+from app.dataset import make_dataset_yaml, split_annotated_dataset, validate_dataset
+from app.export import ExportConfig, ExportFormat, export_model
+from app.training import TrainingConfig, detect_training_device, train
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="yolo_studio")
+    """解析命令行参数并分发至对应业务模块或桌面端。"""
+    parser = argparse.ArgumentParser(prog="app")
     sub = parser.add_subparsers(dest="command", required=True)
 
     validate = sub.add_parser("validate", help="Validate a YOLO dataset")
@@ -22,10 +25,10 @@ def main() -> None:
     split.add_argument("--val-fraction", type=float, default=0.2)
     split.add_argument("--seed", type=int, default=42)
 
-    yaml = sub.add_parser("make-yaml", help="Create an Ultralytics data.yaml")
-    yaml.add_argument("root")
-    yaml.add_argument("names", nargs="+")
-    yaml.add_argument("--output", default=None)
+    yaml_cmd = sub.add_parser("make-yaml", help="Create an Ultralytics data.yaml")
+    yaml_cmd.add_argument("root")
+    yaml_cmd.add_argument("names", nargs="+")
+    yaml_cmd.add_argument("--output", default=None)
 
     fit = sub.add_parser("train", help="Train a YOLO model")
     fit.add_argument("--model", default="yolo11n.pt")
@@ -36,12 +39,12 @@ def main() -> None:
     fit.add_argument("--patience", type=int, default=30)
     fit.add_argument("--workers", type=int, default=0)
     fit.add_argument("--device", default=None, help="cpu, mps, or CUDA device such as 0; defaults to automatic CUDA/CPU detection")
-    fit.add_argument("--project", default="runs/train")
+    fit.add_argument("--project", default=DEFAULT_TRAIN_PROJECT)
     fit.add_argument("--name", default="experiment")
 
     convert = sub.add_parser("export", help="Export a trained model")
     convert.add_argument("--model", required=True)
-    convert.add_argument("--format", choices=("onnx", "openvino", "engine", "ncnn", "maixcam", "cvimodel"), default="onnx")
+    convert.add_argument("--format", choices=tuple(fmt.value for fmt in ExportFormat), default=ExportFormat.ONNX.value)
     convert.add_argument("--imgsz", default=None, help="Input size (e.g. 640 or 224x320 for maixcam)")
     convert.add_argument("--opset", type=int, default=12)
     convert.add_argument("--no-simplify", action="store_true", help="Disable ONNX graph simplification")
@@ -60,7 +63,10 @@ def main() -> None:
 
     if args.command == "validate":
         report = validate_dataset(args.root, args.classes)
-        print(f"images={report.images} labels={report.labels} missing={len(report.missing_labels)} malformed={len(report.malformed_labels)} ok={report.ok}")
+        print(
+            f"images={report.images} labels={report.labels} "
+            f"missing={len(report.missing_labels)} malformed={len(report.malformed_labels)} ok={report.ok}"
+        )
         if report.missing_labels:
             print("Missing labels:")
             print("\n".join(report.missing_labels))
@@ -71,7 +77,10 @@ def main() -> None:
             raise SystemExit(1)
     elif args.command == "split":
         report = split_annotated_dataset(args.root, args.names, val_fraction=args.val_fraction, seed=args.seed)
-        print(f"source={report.source_images} train={report.train_images} val={report.val_images} skipped_unlabeled={len(report.skipped_unlabeled)} yaml={report.yaml_path}")
+        print(
+            f"source={report.source_images} train={report.train_images} "
+            f"val={report.val_images} skipped_unlabeled={len(report.skipped_unlabeled)} yaml={report.yaml_path}"
+        )
     elif args.command == "make-yaml":
         print(make_dataset_yaml(args.root, args.names, args.output))
     elif args.command == "train":
@@ -91,7 +100,7 @@ def main() -> None:
             )
         )
     elif args.command == "export":
-        is_maix = args.format in {"maixcam", "cvimodel"}
+        is_maix = args.format in {ExportFormat.MAIXCAM.value, ExportFormat.CVIMODEL.value}
         if args.imgsz is None:
             imgsz: int | str | tuple[int, int] = (224, 320) if is_maix else 640
         elif str(args.imgsz).strip().isdigit():
@@ -118,13 +127,13 @@ def main() -> None:
         )
         print(result)
     elif args.command == "gui":
-        from .gui import main as gui_main
+        from app.tk_gui import main as gui_main
 
         gui_main()
     else:
-        # Running with runpy keeps the Qt module's own startup code intact and
-        # avoids duplicating its large UI construction code in this CLI entrypoint.
-        runpy.run_module("yolo_studio.qt_app", run_name="__main__")
+        from app.qt_app import main as qt_main
+
+        qt_main()
 
 
 if __name__ == "__main__":

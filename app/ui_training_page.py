@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import asdict
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
@@ -26,12 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..charts import TrainingChart
-from ..export import ExportConfig, export_model
-from ..settings import default_model_dialog_path
-from ..tasks import TASKS
-from ..training import TrainingConfig, TrainingStopped, detect_training_device, train
-from .helpers import _TrainingLogStream
+from app.config import DEFAULT_TRAIN_MODEL, DEFAULT_TRAIN_PROJECT, default_model_dialog_path
+from app.export import ExportConfig, export_model
+from app.tasks import TaskManager
+from app.training import EpochMetrics, TrainingConfig, TrainingStopped, detect_training_device, train
+from app.ui_charts import TrainingChart
+from app.ui_helpers import TrainingLogStream
 
 
 class TrainingPage(QWidget):
@@ -41,14 +42,15 @@ class TrainingPage(QWidget):
     export_finished = Signal()
     metrics_ready = Signal(object)
 
-    def __init__(self) -> None:
+    def __init__(self, task_manager: TaskManager | None = None) -> None:
         super().__init__()
+        self._tasks = task_manager if task_manager is not None else TaskManager()
         self._stop_event = Event()
         self._target_epochs = 100
         self._best_map50: float | None = None
         self._last_save_dir: Path | None = None
 
-        self.model = QLineEdit("yolo11n.pt")
+        self.model = QLineEdit(DEFAULT_TRAIN_MODEL)
         self.data = QLineEdit("data.yaml")
         self.epochs = QLineEdit("100")
         self.imgsz = QLineEdit("640")
@@ -63,7 +65,7 @@ class TrainingPage(QWidget):
         self.device = QLineEdit(detect_training_device())
         self.device.setPlaceholderText("cpu 或 0")
         self.device.setToolTip("无 NVIDIA CUDA 显卡时填写 cpu；有可用 NVIDIA GPU 时可填写 0。")
-        self.project = QLineEdit("runs/train")
+        self.project = QLineEdit(DEFAULT_TRAIN_PROJECT)
         self.name = QLineEdit("experiment")
         self.start = QPushButton("开始训练")
         self.start.setObjectName("primaryButton")
@@ -329,7 +331,7 @@ class TrainingPage(QWidget):
     def open_output_folder(self) -> None:
         target = self._last_save_dir
         if target is None or not target.exists():
-            candidate = Path(self.project.text().strip() or "runs/train")
+            candidate = Path(self.project.text().strip() or DEFAULT_TRAIN_PROJECT)
             target = candidate if candidate.exists() else candidate.parent
         target.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
@@ -348,23 +350,24 @@ class TrainingPage(QWidget):
         self.start.setEnabled(True)
 
     def _add_metrics(self, metrics: object) -> None:
-        if not isinstance(metrics, dict):
+        data = asdict(metrics) if isinstance(metrics, EpochMetrics) else metrics
+        if not isinstance(data, dict):
             return
-        self.map_chart.add_point(metrics)
-        self.loss_chart.add_point(metrics)
-        epoch = int(metrics.get("epoch") or 0)
+        self.map_chart.add_point(data)
+        self.loss_chart.add_point(data)
+        epoch = int(data.get("epoch") or 0)
         if epoch > 0:
             self.progress_bar.setValue(min(epoch, self.progress_bar.maximum()))
             self.progress_bar.setFormat(f"第 {epoch} / {self._target_epochs} 轮 (%p%)")
             self.kpi_epoch_value.setText(f"{epoch} / {self._target_epochs}")
-        candidates = [metrics.get("map50_box"), metrics.get("map50_mask")]
+        candidates = [data.get("map50_box"), data.get("map50_mask")]
         valid_maps = [float(v) for v in candidates if v is not None]
         if valid_maps:
             current_map = max(valid_maps)
             if self._best_map50 is None or current_map > self._best_map50:
                 self._best_map50 = current_map
             self.kpi_map_value.setText(f"{self._best_map50:.4f}")
-        loss = metrics.get("train_loss")
+        loss = data.get("train_loss")
         if loss is not None:
             self.kpi_loss_value.setText(f"{float(loss):.4f}")
 
@@ -441,7 +444,7 @@ class TrainingPage(QWidget):
             self.project.setText(str(yaml_path.resolve().parent / "runs" / "train"))
 
     def run(self) -> None:
-        if self in TASKS._jobs:
+        if self._tasks.is_owner_busy(self):
             return
         try:
             epochs = int(self.epochs.text())
@@ -484,17 +487,23 @@ class TrainingPage(QWidget):
         self.map_chart.clear()
         self.loss_chart.clear()
         self.status_changed.emit("正在训练模型")
-        TASKS.submit(self, self._work, (config,), on_cancel=self._on_training_finished)
+        self._tasks.submit(
+            self,
+            lambda: self._work(config),
+            stop_event=self._stop_event,
+            on_status=self.status_changed.emit,
+            on_cancel=self._on_training_finished,
+        )
 
     def stop_training(self) -> None:
         if not self.stop.isEnabled():
             return
         self.stop.setEnabled(False)
         self.status_changed.emit("正在停止训练，请等待当前批次结束")
-        TASKS.cancel(self)
+        self._tasks.cancel(self)
 
     def run_export(self) -> None:
-        if self in TASKS._jobs:
+        if self._tasks.is_owner_busy(self):
             self.status_changed.emit("请等待当前页面任务结束")
             return
         target_model = self.export_model_path.text().strip() or self.model.text().strip()
@@ -535,10 +544,16 @@ class TrainingPage(QWidget):
         self.export_button.setEnabled(False)
         self.start.setEnabled(False)
         self.status_changed.emit("正在导出模型")
-        TASKS.submit(self, self._export_work, (config,), on_cancel=self._on_export_finished)
+        self._tasks.submit(
+            self,
+            lambda: self._export_work(config),
+            stop_event=self._stop_event,
+            on_status=self.status_changed.emit,
+            on_cancel=self._on_export_finished,
+        )
 
     def _work(self, config: TrainingConfig) -> None:
-        stream = _TrainingLogStream(self.status_changed.emit)
+        stream = TrainingLogStream(self.status_changed.emit)
         old_streams = []
         try:
             try:
@@ -573,14 +588,11 @@ class TrainingPage(QWidget):
             self.status_changed.emit("训练已停止")
         except Exception as exc:
             stream.flush()
-            clean_exc = _TrainingLogStream._ansi_pattern.sub("", str(exc))
+            clean_exc = TrainingLogStream.ansi_pattern.sub("", str(exc))
             self.status_changed.emit(f"训练失败：{clean_exc}")
         finally:
             for h, orig_stream in old_streams:
-                try:
-                    h.stream = orig_stream
-                except Exception:
-                    pass
+                h.stream = orig_stream
             self.job_finished.emit()
 
     def _export_work(self, config: ExportConfig) -> None:

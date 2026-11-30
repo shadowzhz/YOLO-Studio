@@ -1,4 +1,4 @@
-"""In-memory annotations and YOLO detection serialization."""
+"""YOLO 目标检测与实例分割标注数据结构及读写。"""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from typing import TypeAlias
 
 @dataclass(frozen=True)
 class Detection:
+    """归一化矩形框标注（坐标范围 0.0~1.0）。"""
+
     class_id: int
     x_center: float
     y_center: float
@@ -18,6 +20,8 @@ class Detection:
 
 @dataclass(frozen=True)
 class Polygon:
+    """归一化多边形分割标注（点坐标范围 0.0~1.0）。"""
+
     class_id: int
     points: tuple[tuple[float, float], ...]
 
@@ -26,16 +30,17 @@ Annotation: TypeAlias = Detection | Polygon
 
 
 def load_detections(path: str | Path) -> list[Detection]:
+    """仅加载标注文件中的矩形框条目。"""
     return [item for item in load_annotations(path) if isinstance(item, Detection)]
 
 
 def load_annotations(path: str | Path) -> list[Annotation]:
-    """Load both YOLO boxes and polygon rows from one label file."""
-    path = Path(path)
-    if not path.exists():
+    """从单个 YOLO ``.txt`` 标签文件加载矩形框与多边形标注。"""
+    file_path = Path(path)
+    if not file_path.exists():
         return []
     annotations: list[Annotation] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in file_path.read_text(encoding="utf-8").splitlines():
         fields = line.split()
         if len(fields) == 5:
             try:
@@ -46,20 +51,21 @@ def load_annotations(path: str | Path) -> list[Annotation]:
             try:
                 values = [float(value) for value in fields[1:]]
                 if all(0.0 <= value <= 1.0 for value in values):
-                    annotations.append(Polygon(int(fields[0]), tuple(zip(values[::2], values[1::2]))))
+                    annotations.append(Polygon(int(fields[0]), tuple(zip(values[::2], values[1::2], strict=True))))
             except ValueError:
                 pass
     return annotations
 
 
 def save_detections(path: str | Path, annotations: list[Detection]) -> None:
-    save_annotations(path, annotations)
+    """保存矩形框标注列表到文件。"""
+    save_annotations(path, list(annotations))
 
 
 def save_annotations(path: str | Path, annotations: list[Annotation]) -> None:
-    """Persist mixed detection and segmentation annotations as YOLO rows."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """将矩形框与多边形混合标注原子写入 YOLO ``.txt`` 文件。"""
+    file_path = Path(path)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
     rows: list[str] = []
     for item in annotations:
         if isinstance(item, Detection):
@@ -67,6 +73,6 @@ def save_annotations(path: str | Path, annotations: list[Annotation]) -> None:
         else:
             values = " ".join(f"{value:.6f}" for point in item.points for value in point)
             rows.append(f"{item.class_id} {values}")
-    temporary = path.with_suffix(".txt.tmp")
+    temporary = file_path.with_suffix(".txt.tmp")
     temporary.write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
-    temporary.replace(path)
+    temporary.replace(file_path)

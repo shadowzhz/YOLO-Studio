@@ -140,7 +140,7 @@ trap cleanup EXIT
 
 RELEASE="$STAGE/YOLO-Studio"
 RUNTIME="$RELEASE/runtime"
-APP="$RELEASE/app/yolo_studio"
+APP="$RELEASE/app"
 mkdir -p "$RUNTIME" "$APP" "$RELEASE/models"
 
 if [ -z "$PYTHON_TAR" ]; then
@@ -250,13 +250,13 @@ if [ -z "$(ls -A "$RUNTIME/fonts" 2>/dev/null)" ]; then
 fi
 
 (
-    cd "$REPO_ROOT/yolo_studio"
+    cd "$REPO_ROOT/app"
     find . -type f -name '*.py' | while IFS= read -r rel; do
         mkdir -p "$APP/$(dirname "$rel")"
         cp "$rel" "$APP/$rel"
     done
 )
-cp -R "$REPO_ROOT/yolo_studio/assets" "$APP/"
+cp -R "$REPO_ROOT/app/assets" "$APP/"
 cp "$REPO_ROOT/packaging/launch.py" "$RUNTIME/launch.py"
 cp "$SCRIPT_DIR/launcher.sh" "$RELEASE/YOLO-Studio"
 cp "$SCRIPT_DIR/install-desktop.sh" "$RELEASE/install-desktop.sh"
@@ -275,9 +275,9 @@ fi
 echo "Running isolated runtime import smoke test..."
 YOLO_STUDIO_HOME="$RELEASE" "$RUNTIME/bin/python3" -I -B -c "
 import sys
-sys.path.insert(0, '$RELEASE/app')
+sys.path.insert(0, '$RELEASE')
 from importlib.metadata import version
-import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, onnxsim, onnxslim, yaml, yolo_studio
+import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, onnxsim, onnxslim, yaml, app
 print(sys.version)
 print(version('torch'), version('PySide6-Essentials'), 'cuda_built=', torch.version.cuda)
 "

@@ -21,8 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..settings import AppSettings
-from . import ASSETS_DIR
+from app.config import ASSETS_DIR, AppSettings, DisplaySettings, ShortcutSettings
 
 
 class SettingsPage(QWidget):
@@ -135,14 +134,15 @@ class SettingsPage(QWidget):
         self.config_path.setText(f"配置文件：{path}")
         self.config_path.setToolTip(path)
 
-    def display_settings(self) -> dict[str, object]:
-        return {
-            "show_guide_lines": self.show_guide_lines.isChecked(),
-            "zoom_step_percent": int(self.zoom_step.currentData()),
-            "keep_zoom_on_image_switch": self.keep_zoom.isChecked(),
-            "annotation_line_width": int(self.annotation_line_width.currentData()),
-            "annotation_fill_enabled": self.annotation_fill.isChecked(),
-        }
+    def display_settings(self) -> DisplaySettings:
+        """收集当前页面的画布显示配置。"""
+        return DisplaySettings(
+            show_guide_lines=self.show_guide_lines.isChecked(),
+            zoom_step_percent=int(self.zoom_step.currentData()),
+            keep_zoom_on_image_switch=self.keep_zoom.isChecked(),
+            annotation_line_width=int(self.annotation_line_width.currentData()),
+            annotation_fill_enabled=self.annotation_fill.isChecked(),
+        )
 
     def load_display_settings(self, settings: AppSettings) -> None:
         controls = (self.show_guide_lines, self.zoom_step, self.keep_zoom, self.annotation_line_width, self.annotation_fill)
@@ -265,12 +265,13 @@ class ShortcutSettingsPage(QWidget):
     def _sequence_text(editor: QKeySequenceEdit) -> str:
         return editor.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
 
-    def values(self) -> dict[str, str]:
-        return {
-            "previous_image_shortcut": self._sequence_text(self.previous_image) or "A",
-            "next_image_shortcut": self._sequence_text(self.next_image) or "D",
-            "save_annotation_shortcut": self._sequence_text(self.save_annotation) or "Ctrl+S",
-        }
+    def values(self) -> ShortcutSettings:
+        """收集当前页面的快捷键配置。"""
+        return ShortcutSettings(
+            previous_image_shortcut=self._sequence_text(self.previous_image) or "A",
+            next_image_shortcut=self._sequence_text(self.next_image) or "D",
+            save_annotation_shortcut=self._sequence_text(self.save_annotation) or "Ctrl+S",
+        )
 
     def load_settings(self, settings: AppSettings) -> None:
         self.previous_image.setKeySequence(QKeySequence(settings.previous_image_shortcut))
@@ -285,7 +286,12 @@ class ShortcutSettingsPage(QWidget):
 
     def _save(self) -> None:
         values = self.values()
-        duplicates = [value for value in values.values() if list(values.values()).count(value) > 1]
+        seq_list = [
+            values.previous_image_shortcut,
+            values.next_image_shortcut,
+            values.save_annotation_shortcut,
+        ]
+        duplicates = [value for value in seq_list if seq_list.count(value) > 1]
         if duplicates:
             QMessageBox.warning(self, "快捷键设置", "快捷键不能重复，请调整后再保存。")
             return
@@ -296,7 +302,7 @@ class ShortcutSettingsPage(QWidget):
 class AboutPage(QWidget):
     def __init__(self, config_dir: Path | None = None) -> None:
         super().__init__()
-        self._config_dir = config_dir if config_dir is not None else Path.cwd() / "config"
+        self._config_dir = config_dir if config_dir is not None else Path.cwd() / "data"
         self.setObjectName("aboutPage")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 18, 24, 22)

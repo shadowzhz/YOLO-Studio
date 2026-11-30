@@ -72,7 +72,7 @@ $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
 $stage = Join-Path $tempRoot ('yolo-studio-build-' + [guid]::NewGuid().ToString('N'))
 $release = Join-Path $stage 'YOLO Studio'
 $runtime = Join-Path $release 'runtime'
-$app = Join-Path $release 'app/yolo_studio'
+$app = Join-Path $release 'app'
 $sitePackages = Join-Path $runtime 'Lib/site-packages'
 $pendingZip = Join-Path $outputDir ('.yolo-studio-' + [guid]::NewGuid().ToString('N') + '.zip')
 
@@ -82,7 +82,7 @@ try {
     $embedZip = Get-VerifiedFile -TargetPath $embedTarget -Url $embedUrl -ExpectedHash $embedExpectedHash
     Expand-Archive -LiteralPath $embedZip -DestinationPath $runtime -Force
     Set-Content -LiteralPath (Join-Path $runtime 'python312._pth') -Encoding ASCII -Value @(
-        'python312.zip', '.', 'Lib\site-packages', '..\app', 'import site'
+        'python312.zip', '.', 'Lib\site-packages', '..', 'import site'
     )
 
     $sharedReqs = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../requirements.txt')).Path
@@ -111,14 +111,14 @@ try {
     if ('msvcp140.dll' -notin $crt.Name) { throw 'Qt did not supply the expected C++ runtime DLLs.' }
     $crt | Copy-Item -Destination $runtime -Force
 
-    $pkgSource = (Resolve-Path -LiteralPath (Join-Path $repo 'yolo_studio')).Path
+    $pkgSource = (Resolve-Path -LiteralPath (Join-Path $repo 'app')).Path
     Get-ChildItem -LiteralPath $pkgSource -Recurse -File -Filter '*.py' | ForEach-Object {
         $rel = $_.FullName.Substring($pkgSource.Length).TrimStart('\', '/')
         $dest = Join-Path $app $rel
         New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($dest)) -Force | Out-Null
         Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
     }
-    Copy-Item -LiteralPath (Join-Path $repo 'yolo_studio/assets') -Destination $app -Recurse
+    Copy-Item -LiteralPath (Join-Path $repo 'app/assets') -Destination $app -Recurse
     Copy-Item -LiteralPath $sharedLaunch -Destination (Join-Path $runtime 'launch.py')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-here.txt') -Destination (Join-Path $release 'START HERE.txt')
     Set-Content -LiteralPath (Join-Path $release 'YOLO-Studio-CLI.cmd') -Encoding ASCII -Value @(
@@ -149,7 +149,7 @@ try {
     Invoke-Tool 'gcc' @('-O2', '-municode', '-mwindows', '-static-libgcc', '-finput-charset=UTF-8',
         (Join-Path $PSScriptRoot 'launcher.c'), $resourceObject, '-o', (Join-Path $release 'YOLO Studio.exe'))
 
-    $smoke = 'import sys; from importlib.metadata import version; import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, onnxsim, onnxslim, yaml, yolo_studio; print(sys.version); print(version(''torch''), version(''PySide6-Essentials''), ''cuda_built='', torch.version.cuda)'
+    $smoke = 'import sys; from importlib.metadata import version; import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, onnxsim, onnxslim, yaml, app; print(sys.version); print(version(''torch''), version(''PySide6-Essentials''), ''cuda_built='', torch.version.cuda)'
     Invoke-Tool (Join-Path $runtime 'python.exe') @('-I', '-B', '-c', $smoke)
     Invoke-Tool (Join-Path $runtime 'python.exe') @('-I', '-B', '-X', 'utf8', (Join-Path $runtime 'launch.py'), '--help')
     Invoke-Tool 'tar.exe' @('-a', '-cf', $pendingZip, '-C', $stage, 'YOLO Studio')
