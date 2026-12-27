@@ -18,7 +18,7 @@
 - 🔄 **全流程闭环**：标注、质检、切分、训练、验证、端侧量化部署均在同一工具内完成，无需频繁切换脚本与工具链。
 - 🪄 **SAM 2 智能辅助**：内置 YOLO 目标定位与 SAM 2 多边形精细分割，批量生成高质量 Polygon 分割标注。
 - ⚡ **开箱即用 MaixCAM 边缘部署**：自动裁剪 YOLO 末端后处理节点，调用 TPU-MLIR 编译器完成 INT8/BF16 量化，自动生成 `.cvimodel` 与 `.mud` 统一描述文件及板载测试代码。
-- 🖥️ **双端界面与全功能命令行**：提供现代化的 PySide6 全功能桌面端、轻量 Tkinter 应急端以及完整的 CLI 自动化子命令。
+- 🖥️ **桌面界面与全功能命令行**：提供 PySide6 桌面端和完整的 CLI 自动化子命令。
 - 🐳 **双平台极速启动**：支持 Linux 与 Windows 双平台，提供免环境配置的 Docker 一键启动脚本与原生虚拟环境支持。
 
 ---
@@ -49,7 +49,6 @@ bash packaging/linux/build.sh
 ```bash
 ./scripts/run_gui.sh
 ```
-- 启动轻量 Tkinter 界面：`./scripts/run_gui.sh tk`
 - 进入容器终端：`./scripts/run_gui.sh bash`
 
 #### 方式三：原生 Python 运行
@@ -70,7 +69,7 @@ uv pip install --python .venv/bin/python -r requirements.txt
 python3 main.py
 ```
 
-`main.py` 从系统 Python 启动时，会自动查找项目目录下的 `.venv`，其次是 `venv`，并使用其中的 Python 重新启动；GUI 和 CLI 均支持，参数原样保留。已使用虚拟环境或便携版运行时不会自动切换。原生运行的依赖需提前安装。Linux 上未使用虚拟环境、项目也没有可用的虚拟环境时，不带参数运行 `python3 main.py` 会调用 `scripts/run_gui.sh`，用 Docker 打开桌面界面。使用 `python3 -m app.qt_app` 时仍需自行选择正确的 Python。
+`main.py` 是桌面界面和命令行的统一入口。从系统 Python 启动时，它会依次查找项目目录下的 `.venv` 和 `venv`，并用找到的 Python 重新启动，原样传递启动参数。已在虚拟环境中运行时，`main.py` 会使用当前的 Python。原生运行的依赖需提前安装。Linux 上未使用虚拟环境且项目没有可用的虚拟环境时，不带参数运行 `python3 main.py` 会用 Docker 打开桌面界面。Docker 和便携版都用各自内置的 Python 执行 `main.py`。
 
 ---
 
@@ -196,17 +195,17 @@ python3 main.py
 
 ```bash
 # 1. 校验标注数据集
-python3 -m app.cli validate /path/to/dataset --classes 80
+python3 main.py validate /path/to/dataset --classes 80
 
 # 2. 切分数据集为训练集与验证集并生成 data.yaml
-python3 -m app.cli split /path/to/dataset person car dog --val-fraction 0.2
+python3 main.py split /path/to/dataset person car dog --val-fraction 0.2
 
 # 3. 启动模型训练
-python3 -m app.cli train --model yolo11n.pt --data data.yaml --epochs 100 --imgsz 640 --device 0
+python3 main.py train --model yolo11n.pt --data data.yaml --epochs 100 --imgsz 640 --device 0
 
 # 4. 导出通用模型 (ONNX) 或 MaixCAM 部署包
-python3 -m app.cli export --model best.pt --format onnx --imgsz 640
-python3 -m app.cli export --model best.pt --format maixcam --imgsz 224x320 --quantize INT8 --calib-dataset data.yaml
+python3 main.py export --model best.pt --format onnx --imgsz 640
+python3 main.py export --model best.pt --format maixcam --imgsz 224x320 --quantize INT8 --calib-dataset data.yaml
 ```
 
 ### 2. Python API
@@ -291,13 +290,12 @@ train(TrainingConfig(
 
 ```text
 YOLO-Studio/
-├── main.py                     # 根目录便捷启动入口（无参数启动 Qt 界面，带参数转发至 CLI）
+├── main.py                     # 统一启动入口（无参数启动桌面界面，带参数执行命令行任务）
 ├── Dockerfile                  # YOLO Studio 基础运行镜像（含 PySide6/Qt 依赖、字体、onnx 工具）
 ├── pyproject.toml              # 项目元信息、依赖与 Ruff 配置
 ├── requirements.txt            # 项目 Python 依赖声明
 ├── data/                       # 本地数据、权重与运行产物（datasets/、models/、runs/、app_settings.json）
 ├── packaging/                  # Windows 与 Linux 零环境便携打包脚本与统一启动器
-│   ├── launch.py               # 便携版跨平台入口（支持可写/只读目录回退与 CLI 转发）
 │   ├── requirements.txt        # 便携全量版固定依赖（含 CUDA 12.8 PyTorch）
 │   ├── windows/build.ps1       # Windows x64 便携 ZIP 构建脚本
 │   └── linux/build.sh          # Linux x86_64 便携 tar.gz 构建脚本
@@ -307,10 +305,10 @@ YOLO-Studio/
 │   └── start_windows.bat       # Windows 原生 Python 虚拟环境一键安装启动
 ├── app/                        # 单层核心源码包
 │   ├── __init__.py             # 顶层符号导出
-│   ├── cli.py                  # 统一 CLI 命令行入口
+│   ├── cli.py                  # 命令行参数解析与任务分发
 │   ├── config.py               # 非敏感配置、常量、路径解析与本地设置存储
-│   ├── qt_app.py               # PySide6 桌面端启动入口与兼容导出
-│   ├── tk_gui.py               # Tkinter 轻量应急桌面端
+│   ├── qt_app.py               # PySide6 桌面端初始化
+│   ├── portable_runtime.py     # 便携版配置目录与启动日志
 │   ├── annotations.py          # YOLO 检测框与多边形标注序列化模型
 │   ├── capture.py              # 摄像头采集线程、设备发现与防覆盖写图
 │   ├── sam.py                  # SAM 2 交互式分割标注引擎

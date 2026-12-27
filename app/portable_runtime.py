@@ -1,4 +1,4 @@
-"""Shared cross-platform entry point for portable YOLO Studio distributions."""
+"""便携版的配置目录与启动日志。"""
 
 from __future__ import annotations
 
@@ -6,14 +6,16 @@ import io
 import os
 import sys
 import traceback
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 
 class _TeeTextIO(io.TextIOBase):
     """Write text to both the portable log file and an attached console stream."""
 
-    def __init__(self, log_file, console_stream) -> None:
+    def __init__(self, log_file: TextIO, console_stream: TextIO | None) -> None:
         self._log_file = log_file
         self._console_stream = console_stream
 
@@ -64,12 +66,8 @@ def _writable_data_dir(bundle_root: Path) -> Path:
     return target
 
 
-def main(argv: list[str] | None = None) -> None:
-    bundle_root = Path(__file__).resolve().parent.parent
-    bundle_dir = str(bundle_root)
-    if bundle_dir not in sys.path:
-        sys.path.insert(0, bundle_dir)
-
+def configure_portable_runtime(bundle_root: Path) -> Path:
+    """配置便携包中的资源路径，返回用于保存配置与日志的目录。"""
     data_root = _writable_data_dir(bundle_root)
     config_dir = data_root / "config"
     os.environ["YOLO_STUDIO_HOME"] = str(bundle_root)
@@ -80,22 +78,11 @@ def main(argv: list[str] | None = None) -> None:
     fonts_dir = bundle_root / "runtime" / "fonts"
     if fonts_dir.is_dir():
         os.environ.setdefault("YOLO_STUDIO_FONTS_DIR", str(fonts_dir))
+    return data_root
 
-    args = sys.argv[1:] if argv is None else argv
-    if args:
-        from app.cli import main as cli_main
 
-        if argv is not None:
-            saved_argv = sys.argv[:]
-            sys.argv = [sys.argv[0], *args]
-            try:
-                cli_main()
-            finally:
-                sys.argv = saved_argv
-        else:
-            cli_main()
-        return
-
+def run_with_launch_log(data_root: Path, start_desktop: Callable[[], None]) -> None:
+    """从便携版数据目录启动桌面端并记录启动输出。"""
     os.chdir(data_root)
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
     with (data_root / "launch.log").open("a", encoding="utf-8", buffering=1) as log:
@@ -103,16 +90,10 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr = _TeeTextIO(log, orig_stderr)
         print(f"\n[{datetime.now().isoformat(timespec='seconds')}] YOLO Studio ({sys.platform})")
         try:
-            from app.qt_app import main as qt_main
-
-            qt_main()
+            start_desktop()
         except Exception:
             traceback.print_exc()
             raise SystemExit(1) from None
         finally:
             sys.stdout = orig_stdout
             sys.stderr = orig_stderr
-
-
-if __name__ == "__main__":
-    main()

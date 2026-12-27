@@ -2,7 +2,6 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,7 +14,7 @@ from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QMessageBox
 
 from app.annotations import Detection, load_annotations
-from app.cli import main as cli_main
+from app.cli import run_cli
 from app.config import resolve_saved_path as _resolve_saved_path
 from app.dataset import (
     DatasetError,
@@ -31,13 +30,7 @@ from app.maixcam import (
     generate_mud_file,
     prune_and_clean_onnx,
 )
-from app.qt_app import (
-    AnnotationPage,
-    MainWindow,
-    TrainingPage,
-    ValidationPage,
-    _relaunch_with_cuda_runtime,
-)
+from app.qt_app import AnnotationPage, MainWindow, TrainingPage, ValidationPage
 
 
 class RegressionTests(unittest.TestCase):
@@ -248,12 +241,8 @@ class RegressionTests(unittest.TestCase):
 
     def test_cli_export_supports_maixcam(self):
         captured = []
-        with patch("app.cli.export_model", side_effect=lambda cfg: captured.append(cfg) or "out"), patch.object(
-            sys,
-            "argv",
-            ["app", "export", "--model", "best.pt", "--format", "maixcam", "--imgsz", "224x320", "--quantize", "BF16"],
-        ):
-            cli_main()
+        with patch("app.cli.export_model", side_effect=lambda cfg: captured.append(cfg) or "out"):
+            run_cli(["export", "--model", "best.pt", "--format", "maixcam", "--imgsz", "224x320", "--quantize", "BF16"])
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0].format, "maixcam")
         self.assertEqual(captured[0].imgsz, "224x320")
@@ -262,10 +251,8 @@ class RegressionTests(unittest.TestCase):
         import io
         from contextlib import redirect_stderr
 
-        with patch.object(sys, "argv", ["app", "export", "--model", "best.pt", "--format", "onnx", "--imgsz", "224x320"]):
-            with redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit):
-                    cli_main()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run_cli(["export", "--model", "best.pt", "--format", "onnx", "--imgsz", "224x320"])
 
     def test_training_page_rejects_invalid_params(self):
         page = TrainingPage()
@@ -274,12 +261,7 @@ class RegressionTests(unittest.TestCase):
             page.run()
         warn.assert_called_once()
 
-    def test_workspace_path_bridge_and_no_hardcoded_relaunch(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("YOLO_STUDIO_PYTHON", None)
-            with patch("os.execv", side_effect=AssertionError("unexpected execv")):
-                _relaunch_with_cuda_runtime()
-
+    def test_workspace_path_bridge(self):
         with patch("pathlib.Path.cwd", return_value=self.root):
             resolved = _resolve_saved_path("/workspace/images", "")
             self.assertEqual(Path(resolved), self.root / "images")
@@ -297,13 +279,14 @@ class RegressionTests(unittest.TestCase):
     def test_root_main_entrypoint_dispatch(self):
         import main as root_main
 
-        with patch("app.qt_app.main") as qt_main:
+        with patch("app.qt_app.run_desktop") as run_desktop:
             root_main.main([])
-        qt_main.assert_called_once_with()
+        run_desktop.assert_called_once_with()
 
-        with patch("app.cli.main") as cli_entry:
-            root_main.main(["validate", "dataset"])
-        cli_entry.assert_called_once_with()
+        with patch("app.cli.run_cli") as cli_entry:
+            args = ["validate", "dataset"]
+            root_main.main(args)
+        cli_entry.assert_called_once_with(args)
 
     def test_resolve_model_path_checks_models_dir(self):
         from app.config import default_model_dialog_path, resolve_model_path
@@ -428,15 +411,10 @@ class RegressionTests(unittest.TestCase):
                 window.close()
 
     def test_portable_settings_and_launcher_paths(self):
-        import importlib.util
+        import main as root_main
 
+        from app import portable_runtime
         from app.config import SettingsStore, default_model_dialog_path, resolve_model_path
-
-        launch_path = Path(__file__).resolve().parent.parent / "packaging" / "launch.py"
-        spec = importlib.util.spec_from_file_location("portable_launch", launch_path)
-        portable_launch = importlib.util.module_from_spec(spec)
-        assert spec.loader is not None
-        spec.loader.exec_module(portable_launch)
 
         bundle = self.root / "bundle"
         (bundle / "models").mkdir(parents=True)
@@ -455,17 +433,24 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(Path(default_model_dialog_path("missing.pt")), bundle / "models")
             self.assertEqual(SettingsStore().path, config_dir / "app_settings.json")
 
-        with patch.object(portable_launch, "_is_writable_dir", return_value=False):
+        with patch.object(portable_runtime, "_is_writable_dir", return_value=False):
             with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local_app"), "XDG_DATA_HOME": str(self.root / "xdg_data")}, clear=False):
-                fallback = portable_launch._writable_data_dir(bundle)
+                fallback = portable_runtime._writable_data_dir(bundle)
                 self.assertTrue(fallback.is_dir())
                 self.assertNotEqual(fallback, bundle)
 
-        with patch("app.cli.main") as cli_main, patch.dict(os.environ, {}, clear=False):
-            portable_launch.main(["validate", str(self.root)])
-            self.assertTrue(os.environ["YOLO_AUTOINSTALL"] == "false")
-            self.assertTrue(os.environ["YOLO_STUDIO_CONFIG_DIR"].endswith("config"))
-        cli_main.assert_called_once_with()
+        bundled_python = bundle / "runtime" / "bin" / "python3"
+        args = ["validate", str(self.root)]
+        with (
+            patch.object(root_main, "_ROOT", str(bundle)),
+            patch("main.sys.executable", str(bundled_python)),
+            patch("app.cli.run_cli") as cli_entry,
+            patch.dict(os.environ, {}, clear=False),
+        ):
+            root_main.main(args)
+            self.assertEqual(os.environ["YOLO_AUTOINSTALL"], "false")
+            self.assertEqual(Path(os.environ["YOLO_STUDIO_CONFIG_DIR"]), bundle / "config")
+        cli_entry.assert_called_once_with(args)
 
     def test_file_dialog_stylesheet_contrast_and_cascade(self):
         from PySide6.QtWidgets import QFileDialog

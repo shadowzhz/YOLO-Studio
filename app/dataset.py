@@ -6,14 +6,13 @@ import random
 import re
 import shutil
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 
 import yaml
 
-from app.annotations import Detection, save_annotations
 from app.config import IMAGE_SUFFIXES
 
 
@@ -115,19 +114,6 @@ def validate_dataset(root: str | Path, class_count: int | None = None) -> Datase
         ):
             malformed.append(str(label))
     return DatasetReport(len(images), labels, tuple(missing), tuple(malformed))
-
-
-def write_detection_labels(path: str | Path, boxes: Iterable[Sequence[float]], classes: Iterable[int]) -> None:
-    """将归一化矩形框列表写入 YOLO 标签文件。"""
-    detections: list[Detection] = []
-    for cls, box in zip(classes, boxes, strict=True):
-        if len(box) != 4:
-            raise DatasetError("A detection box must contain four normalized values")
-        values = [float(v) for v in box]
-        if not all(0.0 <= value <= 1.0 for value in values):
-            raise DatasetError("YOLO box values must be normalized to [0, 1]")
-        detections.append(Detection(int(cls), values[0], values[1], values[2], values[3]))
-    save_annotations(path, detections)
 
 
 def remove_unused_class(root: Path, names: Sequence[str], index: int) -> None:

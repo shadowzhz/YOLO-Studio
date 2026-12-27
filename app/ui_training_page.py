@@ -118,7 +118,6 @@ class TrainingPage(QWidget):
         self.export_button = QPushButton("导出模型")
         self.export_button.setObjectName("primaryButton")
         self.log = QTextEdit()
-        self.log.setObjectName("taskLog")
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(190)
         self.model_browse = QPushButton("浏览")

@@ -86,7 +86,6 @@ try {
     )
 
     $sharedReqs = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../requirements.txt')).Path
-    $sharedLaunch = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../launch.py')).Path
 
     $pipArgs = @('-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', '--no-compile', '--only-binary=:all:',
         '--target', $sitePackages, '-r', $sharedReqs)
@@ -119,11 +118,11 @@ try {
         Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
     }
     Copy-Item -LiteralPath (Join-Path $repo 'app/assets') -Destination $app -Recurse
-    Copy-Item -LiteralPath $sharedLaunch -Destination (Join-Path $runtime 'launch.py')
+    Copy-Item -LiteralPath (Join-Path $repo 'main.py') -Destination (Join-Path $release 'main.py')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-here.txt') -Destination (Join-Path $release 'START HERE.txt')
     Set-Content -LiteralPath (Join-Path $release 'YOLO-Studio-CLI.cmd') -Encoding ASCII -Value @(
         '@echo off',
-        '"%~dp0runtime\python.exe" -I -B -X utf8 "%~dp0runtime\launch.py" %*'
+        '"%~dp0runtime\python.exe" -I -B -X utf8 "%~dp0main.py" %*'
     )
 
     $releaseModels = Join-Path $release 'models'
@@ -151,7 +150,7 @@ try {
 
     $smoke = 'import sys; from importlib.metadata import version; import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, onnxsim, onnxslim, yaml, app; print(sys.version); print(version(''torch''), version(''PySide6-Essentials''), ''cuda_built='', torch.version.cuda)'
     Invoke-Tool (Join-Path $runtime 'python.exe') @('-I', '-B', '-c', $smoke)
-    Invoke-Tool (Join-Path $runtime 'python.exe') @('-I', '-B', '-X', 'utf8', (Join-Path $runtime 'launch.py'), '--help')
+    Invoke-Tool (Join-Path $release 'YOLO-Studio-CLI.cmd') @('--help')
     Invoke-Tool 'tar.exe' @('-a', '-cf', $pendingZip, '-C', $stage, 'YOLO Studio')
     Move-Item -LiteralPath $pendingZip -Destination $output -Force
     Get-Item -LiteralPath $output

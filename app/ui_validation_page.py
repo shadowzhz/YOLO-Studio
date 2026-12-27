@@ -52,7 +52,6 @@ class ValidationPage(QWidget):
     def __init__(self, task_manager: TaskManager | None = None) -> None:
         super().__init__()
         self._tasks = task_manager if task_manager is not None else TaskManager()
-        self._dark_mode = True
         self._is_running = False
         self._stop_event = threading.Event()
         self._last_pixmap: QPixmap | None = None
@@ -226,7 +225,6 @@ class ValidationPage(QWidget):
         self.set_dark_mode(True)
 
     def set_dark_mode(self, dark: bool) -> None:
-        self._dark_mode = dark
         t = get_tokens(dark)
         fg = t.text_secondary
         self.camera_refresh_button.setIcon(vector_icon("refresh", fg, size=14))

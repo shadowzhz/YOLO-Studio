@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -21,15 +20,10 @@ DEFAULT_MAIX_DOCKER_IMAGE = "sophgo/tpuc_dev:latest"
 DEFAULT_MAIX_CHIP = "cv181x"
 
 
-def is_frozen_runtime() -> bool:
-    """判断当前是否运行在 PyInstaller 等冻结打包环境中。"""
-    return bool(getattr(sys, "frozen", False))
-
-
 def configure_yolo_config_dir() -> Path:
     """设置 Ultralytics 配置目录到应用可控目录，避免污染用户全局目录。"""
-    app_root = Path(sys.executable).resolve().parent if is_frozen_runtime() else Path.cwd()
-    config_dir = Path(os.environ.get("YOLO_CONFIG_DIR") or (app_root / "data"))
+    configured_dir = os.environ.get("YOLO_CONFIG_DIR")
+    config_dir = Path(configured_dir) if configured_dir else Path.cwd() / "data"
     os.environ.setdefault("YOLO_CONFIG_DIR", str(config_dir))
     return config_dir
 
@@ -42,10 +36,6 @@ def _app_roots() -> list[Path]:
         home_path = Path(env_home).expanduser()
         if home_path not in roots:
             roots.append(home_path)
-    if is_frozen_runtime():
-        exe_dir = Path(sys.executable).resolve().parent
-        if exe_dir not in roots:
-            roots.append(exe_dir)
     repo_root = Path(__file__).resolve().parent.parent
     if repo_root not in roots:
         roots.append(repo_root)

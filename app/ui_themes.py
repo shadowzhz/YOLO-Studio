@@ -462,20 +462,6 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
             color: {t.text_disabled};
             border-color: {t.border_subtle};
         }}
-        QPushButton#ghostButton {{
-            background: transparent;
-            color: {t.text_muted};
-            border: 1px solid transparent;
-            border-radius: 6px;
-            padding: 5px 10px;
-            font-size: 12px;
-        }}
-        QPushButton#ghostButton:hover {{
-            background: {t.bg_hover};
-            color: {t.text_primary};
-            border-color: {t.border_subtle};
-        }}
-
         /* Segmented Mode Switch & Canvas Tool Rail */
         QFrame#modeSegmentFrame {{
             background: {t.bg_input};
@@ -557,7 +543,7 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
             font-size: 16px;
             font-weight: 700;
         }}
-        QScrollArea#sideScroll, QScrollArea#settingsScroll, QScrollArea#pageScroll {{
+        QScrollArea#pageScroll {{
             background: transparent;
             border: 0;
         }}
@@ -600,7 +586,7 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
             color: {t.text_muted};
             font-size: 12px;
         }}
-        QLabel#configSectionTitle, QLabel#shortcutSectionTitle, QLabel#aboutSectionTitle {{
+        QLabel#configSectionTitle, QLabel#shortcutSectionTitle {{
             color: {t.text_primary};
             font-size: 13px;
             font-weight: 600;
@@ -803,7 +789,7 @@ def build_theme_stylesheet(resolved_dark: bool, assets_dir: Path) -> str:
             background: {t.success_fg};
             border-radius: 4px;
         }}
-        QTextEdit#taskLog, QTextEdit#trainingLogEdit {{
+        QTextEdit#trainingLogEdit {{
             font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
             background: {t.bg_terminal};
             color: {t.terminal_fg};

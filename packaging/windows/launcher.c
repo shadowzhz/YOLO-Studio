@@ -27,7 +27,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     *separator = L'\0';
 
     if (swprintf(python, ARRAYSIZE(python), L"%ls\\runtime\\pythonw.exe", root) < 0 ||
-        swprintf(command, ARRAYSIZE(command), L"\"%ls\" -I -B -X utf8 runtime\\launch.py", python) < 0) {
+        swprintf(command, ARRAYSIZE(command), L"\"%ls\" -I -B -X utf8 main.py", python) < 0) {
         return launch_error(L"程序目录路径过长。请解压到较短的路径后重试。");
     }
     if (!CreateProcessW(python, command, NULL, NULL, FALSE, 0, NULL, root, &startup, &process)) {

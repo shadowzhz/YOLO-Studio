@@ -53,4 +53,4 @@ if [ "$#" -eq 0 ]; then
     fi
 fi
 
-exec "$RUNTIME/bin/python3" -I -B -X utf8 "$RUNTIME/launch.py" "$@"
+exec "$RUNTIME/bin/python3" -I -B -X utf8 "$HERE/main.py" "$@"

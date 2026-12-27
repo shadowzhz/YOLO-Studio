@@ -31,9 +31,6 @@ class LauncherTests(unittest.TestCase):
             patcher = patch("main." + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        frozen = patch.object(launcher.sys, "frozen", False, create=True)
-        frozen.start()
-        self.addCleanup(frozen.stop)
         execv = patch("main.os.execv")
         self.execv = execv.start()
         self.addCleanup(execv.stop)
@@ -87,12 +84,6 @@ class LauncherTests(unittest.TestCase):
             launcher._relaunch_in_project_venv()
         self.execv.assert_not_called()
 
-    def test_frozen_runtime_is_respected(self):
-        self.make_environment()
-        with patch("main.sys.frozen", True):
-            launcher._relaunch_in_project_venv()
-        self.execv.assert_not_called()
-
 
 class LauncherSubprocessTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Docker GUI launcher is Linux-only")
@@ -124,9 +115,37 @@ class LauncherSubprocessTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             arguments = result.stdout.splitlines()
-            self.assertEqual(arguments[-4:], ["yolo-tool:latest", "python3", "-m", "app.qt_app"])
+            self.assertEqual(arguments[-3:], ["yolo-tool:latest", "python3", "main.py"])
             self.assertIn(f"{root}:/workspace", arguments)
+            self.assertIn("YOLO_STUDIO_IN_DOCKER=1", arguments)
             self.assertNotIn("-it", arguments)
+
+    @unittest.skipUnless(sys.platform == "linux", "Docker app runtime uses Linux Python")
+    def test_docker_runtime_uses_its_own_python(self):
+        with TemporaryDirectory(prefix="yolo 启动 ") as directory:
+            root = Path(directory)
+            shutil.copyfile(launcher.__file__, root / "main.py")
+            venv.EnvBuilder(with_pip=False).create(root / ".venv")
+            package = root / "app"
+            package.mkdir()
+            (package / "__init__.py").touch()
+            (package / "qt_app.py").write_text(
+                "import sys\n"
+                "def run_desktop():\n"
+                "    print(sys.prefix)\n",
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [sys._base_executable, str(root / "main.py")],
+                cwd=root,
+                env={**os.environ, "YOLO_STUDIO_IN_DOCKER": "1"},
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout.strip()), Path(sys.base_prefix))
 
     def test_real_environment_relaunch_without_activation(self):
         with TemporaryDirectory(prefix="yolo 启动 ") as directory:
@@ -139,8 +158,8 @@ class LauncherSubprocessTests(unittest.TestCase):
             (package / "__init__.py").touch()
             (package / "cli.py").write_text(
                 "import json, sys\n"
-                "def main():\n"
-                "    print(json.dumps({'prefix': sys.prefix, 'args': sys.argv[1:]}))\n"
+                "def run_cli(args):\n"
+                "    print(json.dumps({'prefix': sys.prefix, 'args': args}))\n"
                 "    sys.exit(7)\n",
                 encoding="utf-8",
             )

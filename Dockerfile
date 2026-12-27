@@ -2,6 +2,7 @@ FROM ultralytics/ultralytics:latest
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
+ENV YOLO_STUDIO_IN_DOCKER=1
 
 # 安装 Qt/PySide6 运行所需的系统级图形与字体依赖
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
@@ -24,7 +25,6 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     libfreetype6 \
     fonts-wqy-microhei \
     fonts-wqy-zenhei \
-    python3-tk \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 PySide6 桌面 GUI 框架及 ONNX 导出依赖

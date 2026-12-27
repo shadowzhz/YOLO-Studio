@@ -1,4 +1,4 @@
-"""YOLO Studio 命令行入口。"""
+"""YOLO Studio 命令行参数与任务分发。"""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from app.export import ExportConfig, ExportFormat, export_model
 from app.training import TrainingConfig, detect_training_device, train
 
 
-def main() -> None:
-    """解析命令行参数并分发至对应业务模块或桌面端。"""
-    parser = argparse.ArgumentParser(prog="app")
+def run_cli(argv: list[str]) -> None:
+    """解析命令行参数并调用对应业务模块。"""
+    parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
 
     validate = sub.add_parser("validate", help="Validate a YOLO dataset")
@@ -56,10 +56,7 @@ def main() -> None:
     convert.add_argument("--docker-image", default="sophgo/tpuc_dev:latest", help="TPU-MLIR Docker image")
     convert.add_argument("--chip", default="cv181x", help="Target Sophgo chip for MaixCAM")
 
-    sub.add_parser("gui", help="Launch the lightweight Tkinter desktop UI")
-    sub.add_parser("qt", help="Launch the PySide6 desktop UI module")
-
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.command == "validate":
         report = validate_dataset(args.root, args.classes)
@@ -126,15 +123,3 @@ def main() -> None:
             )
         )
         print(result)
-    elif args.command == "gui":
-        from app.tk_gui import main as gui_main
-
-        gui_main()
-    else:
-        from app.qt_app import main as qt_main
-
-        qt_main()
-
-
-if __name__ == "__main__":
-    main()

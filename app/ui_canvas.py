@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from enum import Enum
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -12,14 +11,6 @@ from PySide6.QtWidgets import QLabel
 
 from app.annotations import Annotation, Detection, Polygon
 from app.config import DisplaySettings
-
-
-class AnnotationMode(str, Enum):
-    """画布交互标注模式。"""
-
-    DETECT = "detect"
-    SEGMENT = "segment"
-    SAM = "sam"
 
 
 def _contrast_text_color(bg_hex: str) -> QColor:

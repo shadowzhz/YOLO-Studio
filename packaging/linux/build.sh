@@ -257,7 +257,7 @@ fi
     done
 )
 cp -R "$REPO_ROOT/app/assets" "$APP/"
-cp "$REPO_ROOT/packaging/launch.py" "$RUNTIME/launch.py"
+cp "$REPO_ROOT/main.py" "$RELEASE/main.py"
 cp "$SCRIPT_DIR/launcher.sh" "$RELEASE/YOLO-Studio"
 cp "$SCRIPT_DIR/install-desktop.sh" "$RELEASE/install-desktop.sh"
 cp "$SCRIPT_DIR/start-here.txt" "$RELEASE/START HERE.txt"
@@ -281,7 +281,7 @@ import torch, torchvision, ultralytics, PySide6.QtWidgets, onnx, onnxruntime, on
 print(sys.version)
 print(version('torch'), version('PySide6-Essentials'), 'cuda_built=', torch.version.cuda)
 "
-"$RUNTIME/bin/python3" -I -B -X utf8 "$RUNTIME/launch.py" --help >/dev/null
+"$RELEASE/YOLO-Studio" --help >/dev/null
 
 echo "Creating archive $OUTPUT_ABS ..."
 tar -czf "$PENDING_TAR" -C "$STAGE" "YOLO-Studio"

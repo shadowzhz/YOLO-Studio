@@ -11,7 +11,7 @@ export DISPLAY="${DISPLAY:-:0}"
 if ! command -v docker >/dev/null 2>&1; then
     echo "❌ [错误] 系统未安装 Docker 或 docker 命令不可用！"
     echo "   推荐改用原生 Python 运行方式："
-    echo "   python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt && python3 -m app.qt_app"
+    echo "   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && python3 main.py"
     exit 1
 fi
 
@@ -66,25 +66,7 @@ echo "=================================================="
 # 根据传入参数决定运行模式
 MODE="${1:-qt}"
 
-if [ "$MODE" = "tk" ]; then
-    echo "🌟 正在启动 Tkinter 简化界面..."
-    exec docker run --rm \
-        "${GPU_FLAGS[@]}" \
-        --net=host \
-        --ipc=host \
-        -e LANG=C.UTF-8 \
-        -e LC_ALL=C.UTF-8 \
-        -e DISPLAY="$DISPLAY" \
-        -e HOST_WORKSPACE="$PROJECT_DIR" \
-        -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
-        "${FONT_MOUNT[@]}" \
-        "${DOCKER_MOUNT[@]}" \
-        "${CAMERA_FLAGS[@]}" \
-        -v "$PROJECT_DIR":/workspace \
-        -w /workspace \
-        yolo-tool:latest \
-        python3 -m app.tk_gui
-elif [ "$MODE" = "bash" ]; then
+if [ "$MODE" = "bash" ]; then
     echo "💻 正在进入容器交互式 Bash 终端..."
     docker run -it --rm \
         "${GPU_FLAGS[@]}" \
@@ -94,6 +76,7 @@ elif [ "$MODE" = "bash" ]; then
         -e LC_ALL=C.UTF-8 \
         -e DISPLAY="$DISPLAY" \
         -e HOST_WORKSPACE="$PROJECT_DIR" \
+        -e YOLO_STUDIO_IN_DOCKER=1 \
         -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
         "${FONT_MOUNT[@]}" \
         "${DOCKER_MOUNT[@]}" \
@@ -112,6 +95,7 @@ else
         -e LC_ALL=C.UTF-8 \
         -e DISPLAY="$DISPLAY" \
         -e HOST_WORKSPACE="$PROJECT_DIR" \
+        -e YOLO_STUDIO_IN_DOCKER=1 \
         -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
         "${FONT_MOUNT[@]}" \
         "${DOCKER_MOUNT[@]}" \
@@ -119,5 +103,5 @@ else
         -v "$PROJECT_DIR":/workspace \
         -w /workspace \
         yolo-tool:latest \
-        python3 -m app.qt_app
+        python3 main.py
 fi

@@ -29,11 +29,6 @@ class Polygon:
 Annotation: TypeAlias = Detection | Polygon
 
 
-def load_detections(path: str | Path) -> list[Detection]:
-    """仅加载标注文件中的矩形框条目。"""
-    return [item for item in load_annotations(path) if isinstance(item, Detection)]
-
-
 def load_annotations(path: str | Path) -> list[Annotation]:
     """从单个 YOLO ``.txt`` 标签文件加载矩形框与多边形标注。"""
     file_path = Path(path)
@@ -55,11 +50,6 @@ def load_annotations(path: str | Path) -> list[Annotation]:
             except ValueError:
                 pass
     return annotations
-
-
-def save_detections(path: str | Path, annotations: list[Detection]) -> None:
-    """保存矩形框标注列表到文件。"""
-    save_annotations(path, list(annotations))
 
 
 def save_annotations(path: str | Path, annotations: list[Annotation]) -> None:
